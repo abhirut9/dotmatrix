@@ -1,0 +1,27 @@
+# Dot Matrix
+
+A small original Game Boy emulator that runs in the browser, written from scratch in plain JavaScript (no libraries, no WebAssembly).
+
+**Play:** open the site, tap **Load a .gb file** and choose a copy of a cartridge you own. Works on phones (touch D-pad and buttons) and with a keyboard.
+
+- Arrows: D-pad · X: A · Z: B · Enter: Start · Shift: Select · hold Space: fast forward
+- In-game saves are kept in your browser on your device. Nothing is uploaded. Use **Export save** in the menu for a backup `.sav` (works with other emulators too).
+- GameShark codes, plus a wild-Pokémon picker for Pokémon Red, Blue and Yellow.
+
+This site contains no games. Bring your own legally made cartridge dump (for example with a USB cartridge reader).
+
+## What's emulated
+
+- SM83 CPU (all opcodes, cycle counts checked against the standard reference)
+- Scanline PPU: background, window, 8×8 and 8×16 sprites, priorities, STAT/LYC interrupts
+- 4-channel APU (two squares with sweep/envelope, wave, noise) through Web Audio
+- Timer, joypad, OAM DMA, serial stub (no link partner)
+- Cartridges: ROM only, MBC1, MBC2, MBC3 with real-time clock, MBC5
+
+Not yet: Game Boy Color, link cable, save states.
+
+## Files
+
+- `gb.js`: the emulator core (no browser dependencies)
+- `index.html`: the page: screen, controls, audio, saves
+- `tests/`: Node tests: `node tests/cpu.test.js` (also `ppu`, `timing`, `alu`)

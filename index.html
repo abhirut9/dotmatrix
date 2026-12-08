@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot Matrix</title>
+<meta name="claude:search" content="A Game Boy emulator that runs in the browser: load your own .gb cartridge dump and play it with an on-screen D-pad, A and B buttons, or a keyboard. Styled as a sunflower-yellow handheld with a green dot-matrix screen, sound, fast forward and battery saves. Also known as a GB or DMG emulator, a retro handheld or a homebrew console.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a bright, tactile toy you hold; few words, chunky controls
+   IDEA: the page is the handheld itself, held upright in your hand
+   PICTURE: dot-matrix LCD in a dark bezel above a D-pad and two tomato buttons
+   COLOUR and TYPE: sunflower shell, charcoal controls, tomato A/B, tinted LCD; Silkscreen labels, Rubik text
+   LAYOUT: portrait stack (bar, screen, controls); short landscape splits D-pad | screen | buttons */
+:root{color-scheme:light dark;--shell:#ffc629;--shell2:#f5b70c;--ink:#1e1e22;--bezel:#2b2e36;--tomato:#e8492f;--char:#232327;--pill:#3b3c43;--back:light-dark(#2a2a30,#121214);--sheet:light-dark(#fff,#1f1f24);--sink:light-dark(#1e1e22,#f1f1f3);--muted:light-dark(#5a5a63,#a7a7b2);--line:light-dark(#e6e3da,#33333a);--lcd0:#c6d39a;--lcd1:#8ea261;--lcd2:#4d6a3c;--lcd3:#1d3322}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--back);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #2f6fed;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.device{position:relative;max-width:460px;min-height:100dvh;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left)) 20px;background:linear-gradient(180deg,#ffd24d 0%,var(--shell) 30%,var(--shell2) 100%);display:grid;grid-template-rows:auto auto auto 1fr;gap:10px;grid-template-areas:"top" "screen" "status" "pad"}
+@media (min-width:620px) and (min-height:760px){.device{min-height:0;margin:28px auto;border-radius:34px;box-shadow:0 2px 0 #fff6 inset,0 -6px 0 #0000001a inset,0 30px 60px #0007;padding:16px 24px 28px}}
+.top{grid-area:top;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.logo{font:700 20px/1 Silkscreen,monospace;margin:0;display:flex;align-items:center;gap:8px}
+.logo i{display:block;width:18px;height:18px;border-radius:4px;background:conic-gradient(var(--tomato) 0 25%,var(--ink) 0 50%,var(--tomato) 0 75%,var(--ink) 0)}
+.ics{display:flex;gap:6px}
+.ic{width:44px;height:44px;border:0;border-radius:50%;background:#0000000f;display:grid;place-items:center}
+.ic svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic[aria-pressed=true]{background:var(--ink)}.ic[aria-pressed=true] svg{stroke:var(--shell)}
+.ic .off{display:none}.ic.muted .on{display:none}.ic.muted .off{display:inline}
+</style>
+<main class="device" id="device">
+  <header class="top">
+    <h1 class="logo"><i></i>Dot Matrix</h1>
+    <div class="ics">
+      <button class="ic" id="bSound" aria-label="Sound on" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M17 9l5 6M22 9l-5 6"/></svg></button>
+      <button class="ic" id="bFast" aria-label="Fast forward" aria-pressed="false" title="Fast forward ×3"><svg viewBox="0 0 24 24"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z"/></svg></button>
+      <button class="ic" id="bMenu" aria-label="Open menu" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+
+<style>
+.bezel{grid-area:screen;background:var(--bezel);border-radius:14px;padding:10px 14px 14px;box-shadow:0 1px 0 #ffffff26 inset,0 4px 0 #0000002e}
+.bz{display:flex;align-items:center;gap:8px;margin:0 0 8px 2px;font:400 13px/1 Silkscreen,monospace;color:#9fa2b3}
+.led{width:9px;height:9px;border-radius:50%;background:#55303a;transition:background .3s,box-shadow .3s}
+.led.lit{background:#ff4b3a;box-shadow:0 0 8px #ff4b3acc}
+.lcd{position:relative;margin:0 auto;width:min(100%,max(220px,calc((100dvh - 372px) * 1.1111)));aspect-ratio:160/144;background:var(--lcd0);border-radius:3px;overflow:hidden;box-shadow:0 0 0 2px #0000004d}
+.lcd canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+.ov{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:9px;padding:12px;text-align:center;background:color-mix(in srgb,var(--lcd0) 93%,transparent);color:var(--lcd3);font-family:Silkscreen,monospace}
+.ov[hidden],.ov>[hidden]{display:none}
+.ov>div{display:grid;justify-items:center;gap:9px}
+.ovh{margin:0;font-size:clamp(17px,5vw,22px);line-height:1.1;text-wrap:balance}
+.ovs{margin:0;font:400 14px/1.35 Rubik,sans-serif;max-width:30ch;color:var(--lcd2)}
+.ovb{min-height:44px;min-width:180px;padding:0 16px;border:2px solid var(--lcd3);border-radius:8px;background:transparent;color:var(--lcd3);font:700 14px/1 Silkscreen,monospace}
+.ovb.pri{background:var(--lcd3);color:var(--lcd0)}
+.ovb.ghost{border-color:transparent;text-decoration:underline;text-underline-offset:3px;min-height:36px}
+.status{grid-area:status;display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 4px;font-size:13px;line-height:1.3}
+.status b{font:700 13px/1.3 Silkscreen,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status span{color:#4a3a08;text-align:right}
+.status .chip{flex:none;margin-right:auto;padding:2px 6px;border-radius:4px;background:var(--tomato);color:#fff;font:400 13px/1.2 Silkscreen,monospace}
+.status .chip[hidden]{display:none}
+</style>
+  <section class="bezel" aria-label="Screen">
+    <div class="bz"><span class="led" id="led"></span>Power</div>
+    <div class="lcd">
+      <canvas id="lcd" width="160" height="144" aria-label="Game screen"></canvas>
+      <div class="ov" id="ov">
+        <div id="ovEmpty">
+          <p class="ovh">No cartridge</p>
+          <button class="ovb pri" id="ovContinue" hidden>Continue</button>
+          <button class="ovb" id="ovLoad">Load a .gb file</button>
+          <button class="ovb ghost" id="ovDemo">Try the demo</button>
+        </div>
+        <div id="ovReady" hidden>
+          <p class="ovh" id="ovTitle"></p>
+          <p class="ovs" id="ovNote"></p>
+          <button class="ovb pri" id="ovPlay">Play</button>
+        </div>
+        <div id="ovError" hidden>
+          <p class="ovh">Can't play this</p>
+          <p class="ovs" id="ovErr"></p>
+          <button class="ovb" id="ovBack">Choose another file</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <p class="status"><b id="gTitle">No cartridge</b><em class="chip" id="gCheat" hidden>Cheat on</em><span id="gSave"></span></p>
+
+<style>
+.dpad,.ab,.ss,.dpad *,.ab *,.ss *{touch-action:none}
+.pad{grid-area:pad;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;align-items:center;gap:16px 0;padding-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dpad{position:relative;width:clamp(136px,40vw,178px);aspect-ratio:1;justify-self:start}
+.dpad svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.dpad .hl{fill:#fff;opacity:0;transition:opacity .06s}
+.dpad .ar{fill:#55555e;transition:fill .06s}
+.dpad[data-dir~=up] .hl-up,.dpad[data-dir~=down] .hl-down,.dpad[data-dir~=left] .hl-left,.dpad[data-dir~=right] .hl-right{opacity:.1}
+.dpad[data-dir~=up] .ar-up,.dpad[data-dir~=down] .ar-down,.dpad[data-dir~=left] .ar-left,.dpad[data-dir~=right] .ar-right{fill:var(--shell)}
+.ab{position:relative;width:clamp(144px,41vw,184px);aspect-ratio:1.18;justify-self:end}
+.btn{position:absolute;width:42%;aspect-ratio:1;border:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff6a50,var(--tomato) 60%);box-shadow:0 5px 0 #a8301b,0 7px 10px #0003;color:#fff4ef;font:700 clamp(17px,5vw,21px)/1 Silkscreen,monospace;transition:transform .05s,box-shadow .05s}
+.btn.a{top:2%;right:2%}.btn.b{bottom:9%;left:2%}
+.btn.on{transform:translateY(4px);box-shadow:0 1px 0 #a8301b,0 2px 4px #0003}
+.ss{grid-column:1/-1;justify-self:center;display:flex;gap:22px;padding-bottom:4px}
+.pill{width:86px;min-height:34px;border:0;border-radius:17px;background:var(--pill);box-shadow:0 3px 0 #1b1b20;color:#d7d8de;font:400 13px/1 Silkscreen,monospace;transition:transform .05s,box-shadow .05s}
+.pill.on{transform:translateY(3px);box-shadow:0 0 0 #1b1b20}
+@media (orientation:landscape) and (max-height:560px){
+  .device{max-width:none;min-height:100dvh;grid-template-columns:1fr auto 1fr;grid-template-rows:auto 1fr auto auto;grid-template-areas:"top top top" "dpad screen ab" "dpad status ab" "dpad ss ab";align-items:center;padding:8px max(20px,env(safe-area-inset-left)) 10px;gap:6px 18px}
+  .pad{display:contents}
+  .dpad{grid-area:dpad;justify-self:center;width:clamp(120px,22vw,168px)}
+  .ab{grid-area:ab;justify-self:center;width:clamp(130px,24vw,180px)}
+  .ss{grid-area:ss}
+  .lcd{width:auto;height:calc(100dvh - 150px);max-height:420px}
+  .bezel{padding:8px 10px 10px}.bz{display:none}
+}
+</style>
+  <section class="pad" id="pad" aria-label="Controls">
+    <div class="dpad" id="dpad" data-dir="" aria-label="Direction pad">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <defs><radialGradient id="dim" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#17171a"/><stop offset="1" stop-color="#2c2c31"/></radialGradient></defs>
+        <path transform="translate(0 5)" fill="#0b0b0e" d="M46 2H74Q80 2 80 8V40H112Q118 40 118 46V74Q118 80 112 80H80V112Q80 118 74 118H46Q40 118 40 112V80H8Q2 80 2 74V46Q2 40 8 40H40V8Q40 2 46 2Z"/>
+        <path fill="#232327" d="M46 2H74Q80 2 80 8V40H112Q118 40 118 46V74Q118 80 112 80H80V112Q80 118 74 118H46Q40 118 40 112V80H8Q2 80 2 74V46Q2 40 8 40H40V8Q40 2 46 2Z"/>
+        <rect class="hl hl-up" x="40" y="2" width="40" height="38" rx="6"/><rect class="hl hl-down" x="40" y="80" width="40" height="38" rx="6"/>
+        <rect class="hl hl-left" x="2" y="40" width="38" height="40" rx="6"/><rect class="hl hl-right" x="80" y="40" width="38" height="40" rx="6"/>
+        <circle cx="60" cy="60" r="12" fill="url(#dim)"/>
+        <path class="ar ar-up" d="M60 12l8 11H52z"/><path class="ar ar-down" d="M60 108l8-11H52z"/>
+        <path class="ar ar-left" d="M12 60l11-8v16z"/><path class="ar ar-right" d="M108 60l-11-8v16z"/>
+      </svg>
+    </div>
+    <div class="ab">
+      <button type="button" tabindex="-1" class="btn b" data-key="b" aria-label="B button">B</button>
+      <button type="button" tabindex="-1" class="btn a" data-key="a" aria-label="A button">A</button>
+    </div>
+    <div class="ss">
+      <button type="button" tabindex="-1" class="pill" data-key="select">Select</button>
+      <button type="button" tabindex="-1" class="pill" data-key="start">Start</button>
+    </div>
+  </section>
+</main>
+
+<style>
+.scrim{position:fixed;inset:0;background:#0008;z-index:5}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:6;max-width:520px;margin:0 auto;max-height:88dvh;overflow:auto;background:var(--sheet);color:var(--sink);border-radius:22px 22px 0 0;padding:0 20px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px #0005}
+.scrim[hidden],.sheet[hidden]{display:none}
+.sh{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:16px 0 8px;background:var(--sheet)}
+.sh h2{margin:0;font:700 20px/1.1 Silkscreen,monospace}
+.x{width:44px;height:44px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center}
+.x svg{width:22px;height:22px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.grp{padding:14px 0;border-top:1px solid var(--line)}
+.grp h3{margin:0 0 10px;font:500 16px/1.2 Rubik,sans-serif}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.sb{min-height:44px;padding:0 18px;border:1.5px solid var(--sink);border-radius:22px;background:var(--sink);color:var(--sheet);font:500 15px/1 Rubik,sans-serif}
+.sb.ghost{background:transparent;color:var(--sink)}
+.sb[disabled]{opacity:.4;cursor:default}
+.note{margin:10px 0 0;font-size:14px;line-height:1.45;color:var(--muted);max-width:62ch}
+.note strong{color:var(--sink);font-weight:500}
+.sw{display:flex;gap:10px;flex-wrap:wrap}
+.swb{display:grid;grid-template-columns:repeat(4,1fr);width:92px;height:44px;padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:none}
+.swb span{display:block}
+.swb[aria-pressed=true]{border-color:var(--sink);box-shadow:0 0 0 2px var(--sheet) inset}
+.swl{display:flex;gap:10px;margin-top:6px;font-size:13px;color:var(--muted)}.swl span{width:92px;text-align:center}
+.lbl{display:block;margin:0 0 6px;font-size:14px;color:var(--muted)}
+.fld{width:100%;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--sheet);color:var(--sink);font:16px Rubik,sans-serif}
+.gs{display:flex;gap:8px;margin-top:14px}.gs .fld{flex:1;text-transform:uppercase;font-family:Silkscreen,monospace;font-size:16px}
+.cl{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.cl li{display:flex;align-items:center;gap:10px;min-height:48px;padding:2px 2px 2px 12px;border:1px solid var(--line);border-radius:12px}
+.cl input{width:22px;height:22px;margin:0;accent-color:var(--tomato);flex:none}
+.cl code{font:400 14px/1 Silkscreen,monospace;flex:none}
+.cl span{flex:1;font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl .x{flex:none}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;font-size:15px}
+.keys dt{font:400 13px/1.6 Silkscreen,monospace}.keys dd{margin:0;color:var(--muted)}
+.toast{position:fixed;top:12px;left:50%;transform:translate(-50%,calc(-100% - 24px));opacity:0;pointer-events:none;z-index:9;width:max-content;max-width:min(440px,calc(100vw - 32px));padding:10px 16px;border-radius:12px;background:var(--ink);color:#fff;font-size:15px;box-shadow:0 8px 24px #0004;transition:transform .25s,opacity .25s}
+.toast.show{transform:translate(-50%,0);opacity:1}
+</style>
+<div class="scrim" id="scrim" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetH" hidden>
+  <div class="sh"><h2 id="sheetH">Menu</h2><button class="x" id="sheetX" aria-label="Close menu"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="grp">
+    <h3>Game</h3>
+    <div class="row">
+      <button class="sb" id="mLoad">Load .gb file</button>
+      <button class="sb ghost" id="mRestart" disabled>Restart</button>
+      <button class="sb ghost" id="mDemo">Demo cartridge</button>
+    </div>
+    <p class="note">Use a copy of a cartridge you own, made with a USB cartridge reader such as a GBxCart RW or GB Operator. The game file and your saves stay on this device and are never uploaded.</p>
+  </div>
+  <div class="grp" id="cheatGrp">
+    <h3>Cheats</h3>
+    <div id="wildBox" hidden>
+      <label class="lbl" for="wildSel">Every wild Pokémon becomes</label>
+      <select class="fld" id="wildSel"></select>
+      <p class="note">You meet it at the area's usual level. Its picture can look glitchy, but you can still catch it. It can also swap trainers' Pokémon, so switch it off before trainer battles. Save in the game and export a backup first, just in case.</p>
+    </div>
+    <form class="gs" id="gsForm" autocomplete="off">
+      <input class="fld" id="gsIn" maxlength="11" placeholder="GameShark code" aria-label="GameShark code" spellcheck="false">
+      <button class="sb" type="submit">Add</button>
+    </form>
+    <ul class="cl" id="gsList"></ul>
+    <p class="note" id="gsNote">Enter 8-character GameShark codes. Like the real accessory, each one rewrites a byte of the game's memory every frame. Game Genie codes aren't supported yet.</p>
+  </div>
+  <div class="grp">
+    <h3>Screen tint</h3>
+    <div class="sw" id="sw"></div>
+    <div class="swl" id="swl"></div>
+  </div>
+  <div class="grp">
+    <h3>Saves</h3>
+    <p class="note" id="saveInfo" style="margin-top:0">Load a game to see its save.</p>
+    <div class="row" style="margin-top:10px">
+      <button class="sb" id="mExport" disabled>Export save</button>
+      <button class="sb ghost" id="mImport" disabled>Import .sav</button>
+    </div>
+    <p class="note">Saving in the game writes to the cartridge's battery memory. Dot Matrix keeps it in this browser on this device and never uploads it, so clearing the browser's data deletes it. <strong>Export a backup now and then.</strong> Import takes these backups or .sav files from other emulators.</p>
+  </div>
+  <div class="grp">
+    <h3>Keyboard</h3>
+    <dl class="keys">
+      <dt>Arrows</dt><dd>D-pad</dd><dt>X</dt><dd>A button</dd><dt>Z</dt><dd>B button</dd>
+      <dt>Enter</dt><dd>Start</dd><dt>Shift</dt><dd>Select</dd><dt>Space</dt><dd>Hold to fast forward</dd>
+    </dl>
+  </div>
+  <div class="grp">
+    <h3>About this emulator</h3>
+    <p class="note" style="margin-top:0">Dot Matrix emulates the original Game Boy: the SM83 CPU, scanline graphics with window and sprites, four-channel sound, and MBC1, MBC2, MBC3 (with clock) and MBC5 cartridges. Not yet: Game Boy Color, link cable, save states.</p>
+  </div>
+</section>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="romFile" hidden>
+<input type="file" id="savFile" hidden>
+
+<script src="gb.js"></script>
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const DM = window.DotMatrix;
+const FRAME_MS = 1000 * DM.FRAME_CYCLES / DM.CLOCK;
+const DEMO_B64 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDUAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABET1RNQVRSSVggREVNTwAAAAAAAAAAAAAA5gAA8zH+3/BE/pA4+q/gQCEAgBFUAgFAAc1LAiEAnBGUAwFAAM1LAiEAmAEABH3mISgI/iEoBD4CGAI+ASILeLEg6yEA/gagryIFIPwhAP42UCM2VCM2Az7k4EfgSD6A4Eo+B+BLPoDgJj534CQ+/+Alr+CA4IHgDz7z4EA+AeD/+3YAIYD/NMtGIArwQzzgQ/BCPOBCPiDgAPAA8AAv5g9HPhDgAPAA8AAv5g9PPjDgAMtAKAQhAf40y0goBCEB/jXLUCgEIQD+NctYKAQhAP40IYH/fi+hV3HLQigUPibgED6A4BE+8uASPgDgEz6G4BTLSigF8Ecv4EfDzwEaIhMLeLEg+MkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAP4B/gH+Af4B/gH+Af4BAP88PEJ+sc+h34H/gf9Cfjw8/////////////////////4eHu7u7u7u7u7u7u4eH///Hx7u7u7u7u7u7u7vHx///g4Pv7+/v7+/v7+/v7+///7u7k5Orq6uru7u7u7u7///Hx7u7u7uDg7u7u7u7u///h4e7u7u7h4evr7e3u7v//8fH7+/v7+/v7+/v78fH//+7u7u719fv79fXu7u7u///g4O/v7+/h4e/v7+/g4P//7u7u7u7u7u7u7vX1+/v//+Hh7u7u7uHh7u7u7uHh///h4e7u7u7h4e/v7+/v7///4ODv7+/v4eHv7+/v7+///+/v7+/v7+/v7+/v7+Dg//////v7+/v///v7+/v/////wQEBQYHBAgJBwoLDAQFDQgGBAQEBAQEBAQEBAQEBAQECAYODQQECRMPDQ0QBAQPExESCxAEBAQEBAQEBAQEBAQ=';
+const PALETTES = {
+  pea: { name: 'Pea', c: ['#c6d39a', '#8ea261', '#4d6a3c', '#1d3322'] },
+  pocket: { name: 'Pocket', c: ['#e6e6dc', '#a7a8a0', '#5d5f5a', '#1f201e'] },
+  dusk: { name: 'Dusk', c: ['#fbe7c6', '#e9a06b', '#a34f63', '#3a1f3d'] },
+};
+const NAMES = ['right', 'left', 'up', 'down', 'a', 'b', 'select', 'start'];
+const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'a', KeyK: 'a', KeyZ: 'b', KeyJ: 'b', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select', Backspace: 'select' };
+
+const st = { cheats: [], gb: null, bytes: null, name: '', running: false, menu: false, speed: 1, turboKey: false, sound: true, palette: 'pea', locked: false };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('dm:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('dm:' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+};
+
+/* ---------- helpers ---------- */
+function b64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function unb64(str) {
+  const s = atob(str), out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+function fmtTime(t) {
+  const d = new Date(t), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === now.toDateString() ? time : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + time;
+}
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+function cap(name) {
+  try { return window.claude && window.claude.use ? window.claude.use(name).catch(() => null) : Promise.resolve(null); }
+  catch (e) { return Promise.resolve(null); }
+}
+
+/* ---------- screen ---------- */
+const cv = $('#lcd'), ctx = cv.getContext('2d');
+const img = ctx.createImageData(160, 144);
+const px = new Uint32Array(img.data.buffer);
+const pal32 = new Uint32Array(4);
+function setPalette(id) {
+  if (!PALETTES[id]) id = 'pea';
+  st.palette = id;
+  const c = PALETTES[id].c;
+  c.forEach((hex, i) => {
+    const n = parseInt(hex.slice(1), 16);
+    pal32[i] = (0xFF << 24 | (n & 0xFF) << 16 | (n & 0xFF00) | (n >> 16)) >>> 0;
+    document.documentElement.style.setProperty('--lcd' + i, hex);
+  });
+  for (const b of document.querySelectorAll('.swb')) b.setAttribute('aria-pressed', String(b.dataset.p === id));
+  store.set('palette', id);
+  draw();
+}
+function draw() {
+  const f = st.gb && st.gb.front;
+  if (f) for (let i = 0; i < 23040; i++) px[i] = pal32[f[i]];
+  else px.fill(pal32[0]);
+  ctx.putImageData(img, 0, 0);
+}
+{
+  const sw = $('#sw'), swl = $('#swl');
+  for (const [id, p] of Object.entries(PALETTES)) {
+    const b = document.createElement('button');
+    b.className = 'swb'; b.dataset.p = id; b.setAttribute('aria-label', p.name + ' tint');
+    b.innerHTML = p.c.map((c) => `<span style="background:${c}"></span>`).join('');
+    b.addEventListener('click', () => setPalette(id));
+    sw.appendChild(b);
+    const l = document.createElement('span'); l.textContent = p.name; swl.appendChild(l);
+  }
+}
+
+/* ---------- overlay ---------- */
+function overlay(view) {
+  $('#ov').hidden = !view;
+  $('#ovEmpty').hidden = view !== 'empty';
+  $('#ovReady').hidden = view !== 'ready';
+  $('#ovError').hidden = view !== 'error';
+}
+function showError(msg) {
+  stop();
+  $('#ovErr').textContent = msg;
+  overlay('error');
+}
+
+/* ---------- audio ---------- */
+let actx = null, gain = null, nextT = 0;
+function ensureAudio() {
+  if (!actx) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC({ latencyHint: 'interactive' });
+      gain = actx.createGain();
+      gain.gain.value = 0.55;
+      gain.connect(actx.destination);
+    } catch (e) { actx = null; }
+  }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+  if (actx && st.gb) st.gb.apu.setSampleRate(actx.sampleRate);
+  syncCapture();
+}
+function syncCapture() {
+  const apu = st.gb && st.gb.apu;
+  if (!apu) return;
+  const on = !!actx && st.sound && st.running && !st.menu && st.speed === 1 && !st.turboKey;
+  if (on !== apu.capture) { apu.capture = on; apu.take(); nextT = 0; }
+}
+function pushAudio() {
+  const apu = st.gb.apu;
+  if (!apu.capture || !actx) return;
+  const s = apu.take(), n = s.length >> 1;
+  if (!n) return;
+  const t = actx.currentTime;
+  if (nextT < t + 0.01) nextT = t + 0.06;
+  if (nextT > t + 0.3) return;
+  const buf = actx.createBuffer(2, n, apu.sampleRate);
+  const L = buf.getChannelData(0), R = buf.getChannelData(1);
+  for (let i = 0, j = 0; i < n; i++, j += 2) { L[i] = s[j]; R[i] = s[j + 1]; }
+  const src = actx.createBufferSource();
+  src.buffer = buf; src.connect(gain); src.start(nextT);
+  nextT += n / apu.sampleRate;
+}
+
+/* ---------- main loop ---------- */
+let raf = 0, last = 0, acc = 0;
+function frame(now) {
+  raf = 0;
+  if (!st.running || st.menu) return;
+  let dt = now - last; last = now;
+  if (dt > 250 || dt < 0) dt = FRAME_MS;
+  acc += dt;
+  const gb = st.gb, per = (st.speed > 1 || st.turboKey) ? 3 : 1;
+  let steps = 0;
+  while (acc >= FRAME_MS && steps < 4) { for (let i = 0; i < per; i++) gb.runFrame(); acc -= FRAME_MS; steps++; }
+  if (acc > FRAME_MS * 4) acc = 0;
+  if (steps) { draw(); pushAudio(); }
+  if (gb.locked && !st.locked) {
+    st.locked = true;
+    toast('The game stopped: the CPU hit an invalid instruction at $' + gb.pc.toString(16).toUpperCase().padStart(4, '0') + '.');
+  }
+  raf = requestAnimationFrame(frame);
+}
+function run() {
+  if (!st.gb || st.running) return;
+  st.running = true; last = performance.now(); acc = 0;
+  $('#led').classList.add('lit');
+  syncCapture();
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+function stop() {
+  st.running = false;
+  $('#led').classList.remove('lit');
+  syncCapture();
+}
+function resume() {
+  if (!st.gb || !st.running || st.menu) return;
+  last = performance.now(); acc = 0;
+  syncCapture();
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+
+/* ---------- saves: kept in this browser only ---------- */
+// Earlier versions also copied saves to the player's Claude account. This brings any such
+// copy back into this browser (keeping whichever is newer), then deletes it from the account.
+const retired = (async () => {
+  const db = await withTimeout(cap('db'), 8000);
+  if (!db) return;
+  const user = await withTimeout(cap('user'), 4000);
+  const uid = user ? await user.id().catch(() => null) : null;
+  if (!uid) return;
+  const col = db.collection('data/users/' + uid);
+  const snap = await withTimeout(col.get(), 10000);
+  if (!snap || snap.metadata.fromCache) return;
+  for (const d of snap.docs) {
+    if (!d.id.startsWith('sav-')) continue;
+    const rec = d.data();
+    if (rec && rec.format === 'dotmatrix-save' && typeof rec.key === 'string' && typeof rec.ram === 'string') {
+      const local = store.get('sav:' + rec.key, null);
+      if (!local || (+rec.t || 0) > (+local.t || 0)) {
+        if (!store.set('sav:' + rec.key, Object.assign({}, rec))) continue; // can't keep it here: leave the account copy
+        if (st.gb && st.gb.cart.key === rec.key) toast('Found a newer save for ' + rec.title + '. Choose Restart in the menu to load it.');
+      }
+    }
+    try { await col.doc(d.id).delete(); } catch (e) { /* try again next visit */ }
+  }
+})().catch(() => {});
+let askedPersist = false;
+function keepStorage() {
+  if (askedPersist) return;
+  askedPersist = true;
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not offered here */ }
+}
+function makeRecord(gb) {
+  const s = gb.cart.getSave();
+  return { format: 'dotmatrix-save', v: 1, key: gb.cart.key, title: gb.cart.title, t: Date.now(), ram: b64(s.ram), rtc: s.rtc };
+}
+function applyRecord(gb, rec) {
+  try { gb.cart.loadSave(unb64(rec.ram || ''), rec.rtc || null); return true; } catch (e) { return false; }
+}
+function persist() {
+  const gb = st.gb;
+  if (!gb || !gb.cart.hasBattery || !st.saveKey || !gb.cart.dirty) return;
+  gb.cart.dirty = false;
+  const rec = makeRecord(gb);
+  if (store.set('sav:' + rec.key, rec)) { st.savedAt = rec.t; keepStorage(); }
+  else { gb.cart.dirty = true; toast('Couldn\'t save: this browser\'s storage is full or turned off.'); }
+  updateSaveInfo();
+}
+setInterval(persist, 2000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) persist();
+  else resume();
+});
+window.addEventListener('pagehide', persist);
+function updateSaveInfo() {
+  const gb = st.gb;
+  let line = '', info;
+  if (!gb) info = 'Load a game to see its save.';
+  else if (!gb.cart.hasBattery) { info = 'This cartridge has no battery memory, so it can\'t save.'; line = 'No save memory'; }
+  else {
+    if (st.savedAt) {
+      line = 'Saved ' + fmtTime(st.savedAt);
+      info = `Last saved ${fmtTime(st.savedAt)}. Kept in this browser on this device only.`;
+    } else {
+      line = 'Not saved yet';
+      info = 'No save yet. When you save in the game, it\'s kept in this browser on this device only.';
+    }
+  }
+  $('#gSave').textContent = line;
+  $('#saveInfo').textContent = info;
+  $('#mExport').disabled = !(gb && gb.cart.hasBattery);
+  $('#mImport').disabled = !(gb && gb.cart.ram.length);
+}
+
+/* ---------- cartridge cache (last ROM, this device only) ---------- */
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('dotmatrix', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('roms');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function cacheRom(name, bytes) {
+  try {
+    const db = await idb();
+    db.transaction('roms', 'readwrite').objectStore('roms').put({ name, bytes }, 'last');
+  } catch (e) { /* storage unavailable */ }
+}
+async function cachedRom() {
+  try {
+    const db = await idb();
+    return await new Promise((res) => {
+      const q = db.transaction('roms').objectStore('roms').get('last');
+      q.onsuccess = () => res(q.result || null);
+      q.onerror = () => res(null);
+    });
+  } catch (e) { return null; }
+}
+
+/* ---------- boot a cartridge ---------- */
+async function boot(bytes, name, opts = {}) {
+  persist();
+  stop();
+  st.locked = false;
+  if (!bytes || bytes.length < 0x150) return showError('That file is too small to be a Game Boy cartridge.');
+  if (bytes.length > 8 * 1024 * 1024) return showError('That file is larger than any Game Boy cartridge.');
+  let gb;
+  try { gb = new DM.GB(bytes); } catch (e) { return showError('That file doesn\'t look like a Game Boy cartridge.'); }
+  if (gb.cart.cgbOnly) return showError(`${gb.cart.title} needs a Game Boy Color, which Dot Matrix doesn't emulate yet.`);
+  st.gb = gb; st.bytes = bytes; st.name = name; st.savedAt = 0;
+  st.saveKey = gb.cart.hasBattery && !opts.demo ? gb.cart.key : null;
+  pressed.clear(); applyKeys();
+  if (actx) gb.apu.setSampleRate(actx.sampleRate);
+  $('#gTitle').textContent = gb.cart.title;
+  $('#ovTitle').textContent = gb.cart.title;
+  $('#mRestart').disabled = false;
+  loadCheats(gb.cart.key);
+  applyCheats();
+  draw();
+  let note = '';
+  if (st.saveKey) {
+    $('#ovNote').textContent = 'Looking for your save…';
+    $('#ovPlay').disabled = true;
+    overlay('ready');
+    let rec = opts.record || null;
+    if (!rec) {
+      await withTimeout(retired, 4000);
+      if (st.gb !== gb) return;
+      rec = store.get('sav:' + gb.cart.key, null);
+    }
+    if (rec && applyRecord(gb, rec)) { st.savedAt = rec.t; note = 'Save from ' + fmtTime(rec.t) + ' loaded.'; }
+    else note = 'No save yet. Save in the game and it\'s kept here.';
+    if (opts.record) { gb.cart.dirty = true; persist(); }
+  } else if (!opts.demo && !gb.cart.hasBattery) note = 'This cartridge can\'t save.';
+  if (opts.demo) note = 'An original test program. D-pad moves the ball, A beeps, B flips the colours.';
+  const on = st.cheats.filter((c) => c.on);
+  if (on.length) note += ' Cheats on: ' + on.map(cheatLabel).join(', ') + '.';
+  if (gb.cart.unsupported) note = 'Unusual cartridge chip (type $' + gb.cart.type.toString(16).toUpperCase() + '); it may not run. ' + note;
+  $('#ovNote').textContent = note;
+  $('#ovPlay').disabled = false;
+  overlay('ready');
+  updateSaveInfo();
+  if (opts.autoplay) { overlay(null); ensureAudio(); run(); }
+}
+
+async function openRomFile(file) {
+  if (!file) return;
+  let bytes;
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return showError('Couldn\'t read that file.'); }
+  await boot(bytes, file.name);
+  if (st.gb && st.bytes === bytes) cacheRom(file.name, bytes);
+}
+function playDemo() { boot(unb64(DEMO_B64), 'demo', { demo: true }); }
+
+$('#romFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; closeMenu(); openRomFile(f); });
+const pickRom = () => $('#romFile').click();
+$('#ovLoad').addEventListener('click', pickRom);
+$('#ovBack').addEventListener('click', pickRom);
+$('#ovDemo').addEventListener('click', playDemo);
+$('#ovPlay').addEventListener('click', () => { overlay(null); ensureAudio(); run(); });
+$('#ovContinue').addEventListener('click', async () => {
+  const r = await cachedRom();
+  if (r && r.bytes) boot(new Uint8Array(r.bytes), r.name, { autoplay: true });
+  else { $('#ovContinue').hidden = true; toast('That cartridge is no longer stored here. Load the file again.'); }
+});
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) openRomFile(f); });
+
+/* ---------- input ---------- */
+const pressed = new Set(), kbd = new Set(), touches = new Map();
+const dpad = $('#dpad'), pad = $('#pad');
+const keyEls = [...document.querySelectorAll('[data-key]')];
+function applyKeys() {
+  const want = new Set(kbd);
+  for (const ks of touches.values()) for (const k of ks) want.add(k);
+  if (want.has('left') && want.has('right')) { want.delete('left'); want.delete('right'); }
+  if (want.has('up') && want.has('down')) { want.delete('up'); want.delete('down'); }
+  for (const k of NAMES) {
+    const on = want.has(k);
+    if (on !== pressed.has(k)) {
+      if (on) pressed.add(k); else pressed.delete(k);
+      if (st.gb) st.gb.setKey(k, on);
+    }
+  }
+  for (const el of keyEls) el.classList.toggle('on', pressed.has(el.dataset.key));
+  dpad.dataset.dir = ['up', 'down', 'left', 'right'].filter((k) => pressed.has(k)).join(' ');
+}
+function keysAt(x, y) {
+  const r = dpad.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const dx = x - cx, dy = y - cy, rad = r.width / 2;
+  if (Math.abs(dx) <= rad * 1.15 && Math.abs(dy) <= rad * 1.15) {
+    if (Math.hypot(dx, dy) < rad * 0.2) return [];
+    const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    const near = (c) => Math.abs(((deg - c + 540) % 360) - 180);
+    if (near(45) < 16) return ['right', 'down'];
+    if (near(135) < 16) return ['down', 'left'];
+    if (near(225) < 16) return ['left', 'up'];
+    if (near(315) < 16) return ['up', 'right'];
+    return [['right', 'down', 'left', 'up'][Math.round(deg / 90) % 4]];
+  }
+  const el = document.elementFromPoint(x, y);
+  const b = el && el.closest('[data-key]');
+  return b ? [b.dataset.key] : [];
+}
+function buzz() { try { navigator.vibrate && navigator.vibrate(8); } catch (e) { /* not allowed here */ } }
+pad.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  const ks = keysAt(e.clientX, e.clientY);
+  touches.set(e.pointerId, ks);
+  if (ks.length) buzz();
+  applyKeys();
+});
+pad.addEventListener('pointermove', (e) => {
+  const prev = touches.get(e.pointerId);
+  if (!prev) return;
+  const ks = keysAt(e.clientX, e.clientY);
+  if (ks.join() === prev.join()) return;
+  touches.set(e.pointerId, ks);
+  if (ks.some((k) => !prev.includes(k))) buzz();
+  applyKeys();
+});
+const lift = (e) => { if (touches.delete(e.pointerId)) applyKeys(); };
+pad.addEventListener('pointerup', lift);
+pad.addEventListener('pointercancel', lift);
+pad.addEventListener('lostpointercapture', lift);
+pad.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('blur', () => { kbd.clear(); touches.clear(); st.turboKey = false; applyKeys(); syncCapture(); });
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && st.menu) { closeMenu(); return; }
+  if (st.menu || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!st.turboKey) { st.turboKey = true; syncCapture(); } return; }
+  const k = KEYMAP[e.code];
+  if (!k) return;
+  e.preventDefault();
+  if (!$('#ov').hidden && (k === 'start' || k === 'a') && !$('#ovReady').hidden && !$('#ovPlay').disabled) { $('#ovPlay').click(); return; }
+  kbd.add(k); applyKeys();
+});
+document.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') { st.turboKey = false; syncCapture(); return; }
+  const k = KEYMAP[e.code];
+  if (k && kbd.delete(k)) applyKeys();
+});
+
+/* ---------- top bar ---------- */
+function setSound(on, byUser) {
+  st.sound = on;
+  const b = $('#bSound');
+  b.classList.toggle('muted', !on);
+  b.setAttribute('aria-label', on ? 'Sound on' : 'Sound off');
+  store.set('sound', on);
+  if (on && byUser) ensureAudio(); else syncCapture();
+}
+$('#bSound').addEventListener('click', () => setSound(!st.sound, true));
+$('#bFast').addEventListener('click', () => {
+  st.speed = st.speed === 1 ? 3 : 1;
+  $('#bFast').setAttribute('aria-pressed', String(st.speed > 1));
+  syncCapture();
+});
+
+/* ---------- menu ---------- */
+function openMenu() {
+  st.menu = true;
+  $('#scrim').hidden = false; $('#sheet').hidden = false;
+  syncCapture(); updateSaveInfo(); renderCheats();
+  $('#sheetX').focus();
+}
+function closeMenu() {
+  if (!st.menu) return;
+  st.menu = false;
+  $('#scrim').hidden = true; $('#sheet').hidden = true;
+  resume();
+}
+$('#bMenu').addEventListener('click', openMenu);
+$('#sheetX').addEventListener('click', closeMenu);
+$('#scrim').addEventListener('click', closeMenu);
+$('#mLoad').addEventListener('click', pickRom);
+$('#mDemo').addEventListener('click', () => { closeMenu(); playDemo(); });
+$('#mRestart').addEventListener('click', () => {
+  if (!st.bytes) return;
+  closeMenu();
+  const demo = !st.saveKey && st.name === 'demo';
+  boot(st.bytes, st.name, { autoplay: true, demo });
+});
+
+let downloads = null;
+cap('downloads').then((d) => { downloads = d; });
+$('#mExport').addEventListener('click', async () => {
+  const gb = st.gb;
+  if (!gb) return;
+  const rec = makeRecord(gb);
+  const base = gb.cart.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'game';
+  const file = base + '-save.json';
+  if (!downloads && !window.claude) {
+    // On an ordinary website: a plain .sav, which other emulators can read too.
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([gb.cart.getSave().ram], { type: 'application/octet-stream' }));
+    a.download = base + '.sav';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Save exported as ' + base + '.sav.');
+    return;
+  }
+  if (!downloads) { toast('Exporting files isn\'t available in this view.'); return; }
+  try {
+    await downloads.save({ filename: file, data: JSON.stringify(rec) });
+    toast('Save exported.');
+  } catch (e) {
+    if (e && e.code === 'declined') return;
+    toast(e && e.code === 'host_unavailable' ? 'This app can\'t save files. Open the page in a browser to export.' : 'Couldn\'t export the save.');
+  }
+});
+$('#mImport').addEventListener('click', () => $('#savFile').click());
+$('#savFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || !st.bytes || !st.gb) return;
+  let rec;
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    if (buf[0] === 0x7B) {
+      const j = JSON.parse(new TextDecoder().decode(buf));
+      if (j.format !== 'dotmatrix-save' || typeof j.ram !== 'string') throw new Error('format');
+      rec = { ...j, key: st.gb.cart.key, title: st.gb.cart.title, t: Date.now() };
+    } else {
+      rec = { format: 'dotmatrix-save', v: 1, key: st.gb.cart.key, title: st.gb.cart.title, t: Date.now(), ram: b64(buf.subarray(0, Math.max(st.gb.cart.ram.length, 1))), rtc: null };
+    }
+  } catch (err) { toast('That file isn\'t a save Dot Matrix can read.'); return; }
+  closeMenu();
+  await boot(st.bytes, st.name, { record: rec, autoplay: true });
+  toast('Save imported. The game restarted with it.');
+});
+
+
+/* ---------- cheats ---------- */
+const WILD = [
+  ['Starters', [['Bulbasaur', 0x99], ['Ivysaur', 0x09], ['Venusaur', 0x9A], ['Charmander', 0xB0], ['Charmeleon', 0xB2], ['Charizard', 0xB4], ['Squirtle', 0xB1], ['Wartortle', 0xB3], ['Blastoise', 0x1C]]],
+  ['Gifts and fossils', [['Pikachu', 0x54], ['Eevee', 0x66], ['Lapras', 0x13], ['Hitmonlee', 0x2B], ['Hitmonchan', 0x2C], ['Omanyte', 0x62], ['Kabuto', 0x5A], ['Aerodactyl', 0xAB], ['Porygon', 0xAA], ['Snorlax', 0x84], ['Dratini', 0x58], ['Dragonite', 0x42]]],
+  ['Legendary', [['Articuno', 0x4A], ['Zapdos', 0x4B], ['Moltres', 0x49], ['Mewtwo', 0x83], ['Mew', 0x15]]],
+  ['Red and Blue exclusives', [['Ekans', 0x6C], ['Sandshrew', 0x60], ['Vulpix', 0x52], ['Oddish', 0xB9], ['Mankey', 0x39], ['Growlithe', 0x21], ['Bellsprout', 0xBC], ['Meowth', 0x4D], ['Scyther', 0x1A], ['Pinsir', 0x1D], ['Electabuzz', 0x35], ['Magmar', 0x33], ['Jynx', 0x48]]],
+];
+const WILD_NAME = new Map(WILD.flatMap(([, list]) => list.map(([n, id]) => [id, n])));
+const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+// Address of the "next wild Pokémon" byte for the Gen 1 games whose code is known.
+function wildAddr(cart) {
+  if (/^POKEMON (RED|BLUE|GREEN)/.test(cart.title)) return cart.japan ? 0xCFBF : 0xCFD8;
+  if (/^POKEMON YEL/.test(cart.title) && !cart.japan) return 0xCFD7;
+  return 0;
+}
+const wildCode = (addr, id) => '01' + hex2(id) + hex2(addr & 0xFF) + hex2(addr >> 8);
+{
+  const sel = $('#wildSel');
+  const off = document.createElement('option');
+  off.value = ''; off.textContent = 'Off (normal encounters)';
+  sel.appendChild(off);
+  for (const [group, list] of WILD) {
+    const g = document.createElement('optgroup');
+    g.label = group;
+    for (const [name, id] of list) {
+      const o = document.createElement('option');
+      o.value = String(id); o.textContent = name;
+      g.appendChild(o);
+    }
+    sel.appendChild(g);
+  }
+}
+function loadCheats(key) {
+  const list = store.get('cheats:' + key, []);
+  st.cheats = Array.isArray(list) ? list.filter((c) => c && DM.parseGameShark(c.code)) : [];
+}
+function cheatLabel(c) {
+  if (c.wild) return 'Wild ' + (WILD_NAME.get(c.wild) || 'Pokémon');
+  return 'Custom code';
+}
+function applyCheats() {
+  const gb = st.gb;
+  if (!gb) return;
+  gb.cheats = st.cheats.filter((c) => c.on).map((c) => DM.parseGameShark(c.code)).filter(Boolean);
+  store.set('cheats:' + gb.cart.key, st.cheats);
+  const active = st.cheats.filter((c) => c.on);
+  const chip = $('#gCheat');
+  chip.hidden = !active.length;
+  chip.textContent = active.length === 1 ? cheatLabel(active[0]) : active.length + ' cheats on';
+  renderCheats();
+}
+function renderCheats() {
+  const gb = st.gb, addr = gb ? wildAddr(gb.cart) : 0;
+  $('#cheatGrp').hidden = !gb;
+  $('#wildBox').hidden = !addr;
+  const wild = st.cheats.find((c) => c.wild && c.on);
+  $('#wildSel').value = wild ? String(wild.wild) : '';
+  const ul = $('#gsList');
+  ul.textContent = '';
+  for (const c of st.cheats) {
+    const li = document.createElement('li');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!c.on; cb.setAttribute('aria-label', 'Turn ' + c.code + ' on or off');
+    cb.addEventListener('change', () => { c.on = cb.checked; if (c.wild && c.on) st.cheats.forEach((o) => { if (o !== c && o.wild) o.on = false; }); applyCheats(); });
+    const code = document.createElement('code'); code.textContent = c.code;
+    const lab = document.createElement('span'); lab.textContent = cheatLabel(c);
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'x'; rm.setAttribute('aria-label', 'Remove ' + c.code);
+    rm.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    rm.addEventListener('click', () => { st.cheats = st.cheats.filter((o) => o !== c); applyCheats(); });
+    li.append(cb, code, lab, rm);
+    ul.appendChild(li);
+  }
+}
+$('#wildSel').addEventListener('change', (e) => {
+  const gb = st.gb, addr = gb && wildAddr(gb.cart);
+  if (!addr) return;
+  st.cheats = st.cheats.filter((c) => !c.wild);
+  const id = parseInt(e.target.value, 10);
+  if (id >= 0) st.cheats.unshift({ code: wildCode(addr, id), on: true, wild: id });
+  applyCheats();
+  if (id >= 0) toast('Wild ' + WILD_NAME.get(id) + ' is on. Walk into tall grass to find one.');
+});
+$('#gsForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!st.gb) return;
+  const p = DM.parseGameShark($('#gsIn').value);
+  if (!p) { toast('That isn\'t a GameShark code this emulator can use. Codes are 8 characters, like 01XXD8CF.'); return; }
+  if (st.cheats.some((c) => c.code === p.code)) { toast('That code is already in the list.'); return; }
+  st.cheats.push({ code: p.code, on: true });
+  $('#gsIn').value = '';
+  applyCheats();
+});
+
+window.__dotmatrix = { get gb() { return st.gb; } }; // handy for debugging from the console
+
+/* ---------- start ---------- */
+setPalette(store.get('palette', 'pea'));
+setSound(store.get('sound', true));
+overlay('empty');
+updateSaveInfo();
+renderCheats();
+cachedRom().then((r) => {
+  if (!r || !r.bytes || st.gb) return;
+  try {
+    const title = new DM.Cart(new Uint8Array(r.bytes)).title;
+    const b = $('#ovContinue');
+    b.textContent = 'Continue ' + title;
+    b.hidden = false;
+  } catch (e) { /* ignore broken cache */ }
+});
+}
+</script>
+</body>
+</html>
