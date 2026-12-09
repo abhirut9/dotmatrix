@@ -379,26 +379,39 @@ function ensureAudio() {
   if (actx && st.gb) st.gb.apu.setSampleRate(actx.sampleRate);
   syncCapture();
 }
+const speedNow = () => (st.speed > 1 || st.turboKey) ? 3 : 1;
 function syncCapture() {
   const apu = st.gb && st.gb.apu;
   if (!apu) return;
-  const on = !!actx && st.sound && st.running && !st.menu && st.speed === 1 && !st.turboKey;
+  const on = !!actx && st.sound && st.running && !st.menu;
   if (on !== apu.capture) { apu.capture = on; apu.take(); nextT = 0; }
 }
 function pushAudio() {
   const apu = st.gb.apu;
   if (!apu.capture || !actx) return;
-  const s = apu.take(), n = s.length >> 1;
+  let s = apu.take(), n = s.length >> 1;
+  // Fast forward: the emulator made `per` times more sound than fits in real time.
+  // Average each group of samples into one, so it plays sped up (and higher), like a fast tape.
+  const per = speedNow();
+  if (per > 1) {
+    const m = Math.floor(n / per), d = new Float32Array(m * 2);
+    for (let i = 0; i < m; i++) {
+      let l = 0, r = 0;
+      for (let k = 0, j = i * per * 2; k < per; k++, j += 2) { l += s[j]; r += s[j + 1]; }
+      d[i * 2] = l / per; d[i * 2 + 1] = r / per;
+    }
+    s = d; n = m;
+  }
   if (!n) return;
   const t = actx.currentTime;
   if (nextT < t + 0.01) nextT = t + 0.06;
   if (nextT > t + 0.3) return;
-  const buf = actx.createBuffer(2, n, apu.sampleRate);
+  const buf = actx.createBuffer(2, n, actx.sampleRate);
   const L = buf.getChannelData(0), R = buf.getChannelData(1);
   for (let i = 0, j = 0; i < n; i++, j += 2) { L[i] = s[j]; R[i] = s[j + 1]; }
   const src = actx.createBufferSource();
   src.buffer = buf; src.connect(gain); src.start(nextT);
-  nextT += n / apu.sampleRate;
+  nextT += n / actx.sampleRate;
 }
 
 /* ---------- main loop ---------- */
@@ -409,7 +422,7 @@ function frame(now) {
   let dt = now - last; last = now;
   if (dt > 250 || dt < 0) dt = FRAME_MS;
   acc += dt;
-  const gb = st.gb, per = (st.speed > 1 || st.turboKey) ? 3 : 1;
+  const gb = st.gb, per = speedNow();
   let steps = 0;
   while (acc >= FRAME_MS && steps < 4) { for (let i = 0; i < per; i++) gb.runFrame(); acc -= FRAME_MS; steps++; }
   if (acc > FRAME_MS * 4) acc = 0;
