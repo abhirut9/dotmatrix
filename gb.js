@@ -443,6 +443,26 @@
   /* The machine                                                          */
   /* ------------------------------------------------------------------ */
   const TIMER_BITS = [1 << 9, 1 << 3, 1 << 5, 1 << 7];
+  const STATE_FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'sp', 'pc', 'ime', 'imeDelay', 'halted', 'haltBug', 'locked',
+    'ie', 'if', 'divCounter', 'tima', 'tma', 'tac', 'joypSel', 'sb', 'sc', 'serialCycles',
+    'lcdc', 'stat', 'scy', 'scx', 'ly', 'lyc', 'bgp', 'obp0', 'obp1', 'wy', 'wx', 'dma',
+    'mode', 'dot', 'winLine', 'statLine', 'frameBudget', 'frames'];
+  // Screen buffers hold shades 0-3: store four pixels per byte.
+  function pack2(src) {
+    const out = new Uint8Array(src.length >> 2);
+    for (let i = 0; i < out.length; i++) {
+      const j = i << 2;
+      out[i] = (src[j] & 3) | ((src[j + 1] & 3) << 2) | ((src[j + 2] & 3) << 4) | ((src[j + 3] & 3) << 6);
+    }
+    return out;
+  }
+  function unpack2(src, dst) {
+    for (let i = 0; i < src.length; i++) {
+      const v = src[i], j = i << 2;
+      dst[j] = v & 3; dst[j + 1] = (v >> 2) & 3; dst[j + 2] = (v >> 4) & 3; dst[j + 3] = v >> 6;
+    }
+    return dst;
+  }
   const KEYS = { right: 0, left: 1, up: 2, down: 3, a: 4, b: 5, select: 6, start: 7 };
 
   class GB {
@@ -1006,6 +1026,50 @@
       return cyc;
     }
 
+    /* ---------------- save states ---------------- */
+    // A snapshot of the whole machine. Typed arrays stay typed; the page encodes them.
+    saveState() {
+      const cpu = {};
+      for (const k of STATE_FIELDS) cpu[k] = this[k];
+      const c = this.cart, a = this.apu;
+      return {
+        v: 1,
+        cpu,
+        mem: {
+          vram: this.vram.slice(), wram: this.wram.slice(), oam: this.oam.slice(), hram: this.hram.slice(),
+          front: pack2(this.front), back: pack2(this.back),
+        },
+        cart: {
+          ram: c.ram.slice(), romBank: c.romBank, ramBank: c.ramBank, bank2: c.bank2, mode: c.mode,
+          ramEnabled: c.ramEnabled, rtcSel: c.rtcSel, latchPrev: c.latchPrev,
+          rtc: Object.assign({}, c.rtc), rtcLatched: c.rtcLatched.slice(),
+        },
+        apu: { regs: a.regs.slice(), on: a.on, seqStep: a.seqStep, ch: a.ch.map((ch) => Object.assign({}, ch)) },
+      };
+    }
+
+    loadState(s) {
+      if (!s || s.v !== 1 || !s.cpu || !s.mem || !s.cart || !s.apu) throw new Error('Not a Dot Matrix save state');
+      const need = (arr, n, what) => { if (!(arr instanceof Uint8Array) || arr.length !== n) throw new Error('Damaged save state (' + what + ')'); };
+      need(s.mem.vram, 0x2000, 'vram'); need(s.mem.wram, 0x2000, 'wram'); need(s.mem.oam, 0xA0, 'oam');
+      need(s.mem.hram, 0x7F, 'hram'); need(s.mem.front, 5760, 'screen'); need(s.mem.back, 5760, 'screen');
+      need(s.apu.regs, 0x30, 'sound');
+      for (const k of STATE_FIELDS) if (k in s.cpu) this[k] = s.cpu[k];
+      this.vram.set(s.mem.vram); this.wram.set(s.mem.wram); this.oam.set(s.mem.oam); this.hram.set(s.mem.hram);
+      unpack2(s.mem.front, this.front); unpack2(s.mem.back, this.back);
+      const c = this.cart, sc = s.cart;
+      if (sc.ram instanceof Uint8Array && c.ram.length) c.ram.set(sc.ram.subarray(0, Math.min(sc.ram.length, c.ram.length)));
+      for (const k of ['romBank', 'ramBank', 'bank2', 'mode', 'ramEnabled', 'rtcSel', 'latchPrev']) if (k in sc) c[k] = sc[k];
+      if (sc.rtc) Object.assign(c.rtc, sc.rtc);
+      if (Array.isArray(sc.rtcLatched)) c.rtcLatched = sc.rtcLatched.slice(0, 5);
+      c.updateBanks();
+      c.dirty = false; // the battery save is only written when the game itself saves
+      const a = this.apu;
+      a.regs.set(s.apu.regs); a.on = !!s.apu.on; a.seqStep = s.apu.seqStep | 0;
+      if (Array.isArray(s.apu.ch)) s.apu.ch.forEach((ch, i) => { if (a.ch[i] && ch) Object.assign(a.ch[i], ch); });
+      a.take();
+    }
+
     runFrame() {
       this.frameBudget += FRAME_CYCLES;
       while (this.frameBudget > 0) this.frameBudget -= this.step();
@@ -1028,7 +1092,7 @@
     return { code: t, type, value, addr, bank: -1 };
   }
 
-  const api = { GB, Cart, APU, CLOCK, FRAME_CYCLES, KEYS, parseGameShark };
+  const api = { GB, Cart, APU, CLOCK, FRAME_CYCLES, KEYS, parseGameShark, unpack2 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DotMatrix = api;
 })(typeof window !== 'undefined' ? window : globalThis);

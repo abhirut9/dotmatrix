@@ -36,14 +36,16 @@ button{font:inherit;color:inherit;cursor:pointer}
 .ic{width:44px;height:44px;border:0;border-radius:50%;background:#0000000f;display:grid;place-items:center}
 .ic svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ic[aria-pressed=true]{background:var(--ink)}.ic[aria-pressed=true] svg{stroke:var(--shell)}
+@media (max-width:389px){.logo span{display:none}}
 .ic .off{display:none}.ic.muted .on{display:none}.ic.muted .off{display:inline}
 </style>
 <main class="device" id="device">
   <header class="top">
-    <h1 class="logo"><i></i>Dot Matrix</h1>
+    <h1 class="logo"><i></i><span>Dot Matrix</span></h1>
     <div class="ics">
       <button class="ic" id="bSound" aria-label="Sound on" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M17 9l5 6M22 9l-5 6"/></svg></button>
       <button class="ic" id="bFast" aria-label="Fast forward" aria-pressed="false" title="Fast forward ×3"><svg viewBox="0 0 24 24"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z"/></svg></button>
+      <button class="ic" id="bStates" aria-label="Save states" title="Save states"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></svg></button>
       <button class="ic" id="bMenu" aria-label="Open menu" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
@@ -177,6 +179,15 @@ button{font:inherit;color:inherit;cursor:pointer}
 .cl .x{flex:none}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;font-size:15px}
 .keys dt{font:400 13px/1.6 Silkscreen,monospace}.keys dd{margin:0;color:var(--muted)}
+.stf{display:flex;gap:8px;margin:4px 0 0}.stf .fld{flex:1}
+.stl{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+.sti{display:grid;grid-template-columns:88px minmax(0,1fr);grid-template-areas:"th meta" "th act";gap:4px 12px;padding:10px;border:1px solid var(--line);border-radius:14px}
+.sti canvas{grid-area:th;width:88px;height:79px;border-radius:4px;image-rendering:pixelated;align-self:center}
+.stm{grid-area:meta;min-width:0}.stm b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stm span{font-size:14px;color:var(--muted)}
+.sta{grid-area:act;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sta .sb{min-height:40px;padding:0 14px;font-size:14px}
+.sta .x svg{fill:none}.sta .x.arm{background:var(--tomato);color:#fff}
+.where{margin:0;font-size:14px;line-height:1.45;color:var(--muted)}.where b{color:var(--sink);font-weight:500}
 .toast{position:fixed;top:12px;left:50%;transform:translate(-50%,calc(-100% - 24px));opacity:0;pointer-events:none;z-index:9;width:max-content;max-width:min(440px,calc(100vw - 32px));padding:10px 16px;border-radius:12px;background:var(--ink);color:#fff;font-size:15px;box-shadow:0 8px 24px #0004;transition:transform .25s,opacity .25s}
 .toast.show{transform:translate(-50%,0);opacity:1}
 </style>
@@ -229,7 +240,23 @@ button{font:inherit;color:inherit;cursor:pointer}
   </div>
   <div class="grp">
     <h3>About this emulator</h3>
-    <p class="note" style="margin-top:0">Dot Matrix emulates the original Game Boy: the SM83 CPU, scanline graphics with window and sprites, four-channel sound, and MBC1, MBC2, MBC3 (with clock) and MBC5 cartridges. Not yet: Game Boy Color, link cable, save states.</p>
+    <p class="note" style="margin-top:0">Dot Matrix emulates the original Game Boy: the SM83 CPU, scanline graphics with window and sprites, four-channel sound, and MBC1, MBC2, MBC3 (with clock) and MBC5 cartridges. Save states are under the disk button at the top. Not yet: Game Boy Color, link cable.</p>
+  </div>
+</section>
+<section class="sheet" id="stSheet" role="dialog" aria-modal="true" aria-labelledby="stH" hidden>
+  <div class="sh"><h2 id="stH">Save states</h2><button class="x" id="stX" aria-label="Close save states"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="grp" style="border-top:0;padding-top:4px">
+    <p class="where" id="stWhere"></p>
+    <div class="row" id="stWhereBtns" style="margin-top:10px"></div>
+  </div>
+  <div class="grp" id="stBody">
+    <h3 id="stGame"></h3>
+    <form class="stf" id="stForm" autocomplete="off">
+      <input class="fld" id="stName" maxlength="40" placeholder="Name (optional)" aria-label="Name for the new save state">
+      <button class="sb" type="submit">Save new</button>
+    </form>
+    <ul class="stl" id="stList"></ul>
+    <p class="note" id="stEmpty" hidden>No save states for this game yet. A save state captures the exact moment, so you can come back to it any time.</p>
   </div>
 </section>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -488,12 +515,27 @@ function updateSaveInfo() {
 /* ---------- cartridge cache (last ROM, this device only) ---------- */
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('dotmatrix', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('roms');
+    const r = indexedDB.open('dotmatrix', 2);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const n of ['roms', 'misc']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n);
+      if (!db.objectStoreNames.contains('states')) db.createObjectStore('states', { keyPath: 'id', autoIncrement: true });
+    };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
 }
+function idbReq(store, mode, fn) {
+  return idb().then((db) => new Promise((res, rej) => {
+    const q = fn(db.transaction(store, mode).objectStore(store));
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => rej(q.error);
+  }));
+}
+const idbGet = (store, key) => idbReq(store, 'readonly', (s) => s.get(key));
+const idbAll = (store) => idbReq(store, 'readonly', (s) => s.getAll());
+const idbPut = (store, value, key) => idbReq(store, 'readwrite', (s) => key === undefined ? s.put(value) : s.put(value, key));
+const idbDel = (store, key) => idbReq(store, 'readwrite', (s) => s.delete(key));
 async function cacheRom(name, bytes) {
   try {
     const db = await idb();
@@ -677,14 +719,14 @@ $('#bFast').addEventListener('click', () => {
 /* ---------- menu ---------- */
 function openMenu() {
   st.menu = true;
-  $('#scrim').hidden = false; $('#sheet').hidden = false;
+  $('#scrim').hidden = false; $('#sheet').hidden = false; $('#stSheet').hidden = true;
   syncCapture(); updateSaveInfo(); renderCheats();
   $('#sheetX').focus();
 }
 function closeMenu() {
   if (!st.menu) return;
   st.menu = false;
-  $('#scrim').hidden = true; $('#sheet').hidden = true;
+  $('#scrim').hidden = true; $('#sheet').hidden = true; $('#stSheet').hidden = true;
   resume();
 }
 $('#bMenu').addEventListener('click', openMenu);
@@ -840,6 +882,227 @@ $('#gsForm').addEventListener('submit', (e) => {
   $('#gsIn').value = '';
   applyCheats();
 });
+
+
+/* ---------- save states ---------- */
+// Kept as files in a folder the player picks (File System Access), or in this browser if that isn't possible.
+const states = {
+  dir: null, perm: 'none', items: [],
+  canFolder: typeof window.showDirectoryPicker === 'function' && (() => { try { return window.self === window.top; } catch (e) { return false; } })(),
+};
+const encodeState = (o) => JSON.parse(JSON.stringify(o, (k, v) => v instanceof Uint8Array ? { $b64: b64(v) } : v));
+function decodeState(o) {
+  if (o && typeof o === 'object') {
+    if (typeof o.$b64 === 'string') return unb64(o.$b64);
+    for (const k of Object.keys(o)) o[k] = decodeState(o[k]);
+  }
+  return o;
+}
+const useFolder = () => !!states.dir && states.perm === 'granted';
+const safeName = (str) => String(str).replace(/[^A-Za-z0-9 _.-]+/g, ' ').replace(/\s+/g, ' ').trim();
+function fileNameFor(title, name, taken) {
+  const base = (safeName(title).replace(/ /g, '-') + ' ' + safeName(name)).slice(0, 80).trim() || 'state';
+  let n = base + '.state.json', i = 2;
+  while (taken.has(n)) n = base + ' ' + i++ + '.state.json';
+  return n;
+}
+async function listStates(key) {
+  if (useFolder()) {
+    const out = [];
+    for await (const [name, h] of states.dir.entries()) {
+      if (h.kind !== 'file' || !name.endsWith('.state.json')) continue;
+      try {
+        const rec = JSON.parse(await (await h.getFile()).text());
+        if (rec && rec.format === 'dotmatrix-state' && rec.key === key) out.push({ id: name, rec });
+      } catch (e) { /* not ours, or unreadable */ }
+    }
+    return out;
+  }
+  const all = await idbAll('states').catch(() => []);
+  return all.filter((r) => r && r.key === key).map((r) => ({ id: r.id, rec: r }));
+}
+async function writeState(id, rec) {
+  if (useFolder()) {
+    const name = id || fileNameFor(rec.title, rec.name, new Set(states.items.map((i) => i.id)));
+    const h = await states.dir.getFileHandle(name, { create: true });
+    const w = await h.createWritable();
+    await w.write(JSON.stringify(rec));
+    await w.close();
+    return name;
+  }
+  const v = Object.assign({}, rec);
+  if (id != null) v.id = id;
+  return idbPut('states', v);
+}
+async function removeState(id) {
+  if (useFolder()) return states.dir.removeEntry(id);
+  return idbDel('states', id);
+}
+function stateRecord(gb, name) {
+  return { format: 'dotmatrix-state', v: 1, key: gb.cart.key, title: gb.cart.title, name, t: Date.now(), state: encodeState(gb.saveState()) };
+}
+function drawThumb(canvas, rec) {
+  try {
+    const packed = unb64(rec.state.mem.front.$b64);
+    const shades = DM.unpack2(packed, new Uint8Array(23040));
+    const c = canvas.getContext('2d'), im = c.createImageData(160, 144), p = new Uint32Array(im.data.buffer);
+    for (let i = 0; i < 23040; i++) p[i] = pal32[shades[i]];
+    c.putImageData(im, 0, 0);
+  } catch (e) { /* leave blank */ }
+}
+function armed(btn, label, action) {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.armed) { delete btn.dataset.armed; action(); return; }
+    const old = btn.textContent;
+    btn.dataset.armed = '1'; btn.textContent = label;
+    setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = old; } }, 3000);
+  });
+}
+function folderTrouble(e) {
+  if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) { states.perm = 'prompt'; toast('Dot Matrix lost access to the folder. Tap Allow access to continue.'); }
+  else toast('That didn\'t work: ' + ((e && e.message) || 'unknown error'));
+  refreshStates();
+}
+function renderWhere() {
+  const where = $('#stWhere'), btns = $('#stWhereBtns');
+  btns.textContent = '';
+  const button = (label, ghost, fn) => { const b = document.createElement('button'); b.className = 'sb' + (ghost ? ' ghost' : ''); b.textContent = label; b.addEventListener('click', fn); btns.appendChild(b); };
+  const bold = (text) => { const b = document.createElement('b'); b.textContent = text; return b; };
+  where.textContent = '';
+  if (useFolder()) {
+    where.append('Saved as files in the folder ', bold(states.dir.name), '. Clearing Chrome won\'t delete them, and you can see them in your Files app.');
+    button('Change folder', true, chooseFolder);
+    button('Keep in this browser instead', true, forgetFolder);
+  } else if (states.dir) {
+    where.append('Dot Matrix needs your permission to open the folder ', bold(states.dir.name), ' again.');
+    button('Allow access', false, async () => {
+      try { states.perm = await states.dir.requestPermission({ mode: 'readwrite' }); } catch (e) { states.perm = 'prompt'; }
+      refreshStates();
+    });
+    button('Keep in this browser instead', true, forgetFolder);
+  } else if (states.canFolder) {
+    where.append('Saved in this browser for now, so clearing Chrome\'s data would delete them. Choose a folder to keep them as files on your phone instead. On Android, pick or create one inside Documents (Download itself isn\'t allowed).');
+    button('Choose folder', false, chooseFolder);
+  } else {
+    where.textContent = 'Saved in this browser on this device.';
+  }
+}
+async function refreshStates() {
+  renderWhere();
+  const gb = st.gb, body = $('#stBody');
+  body.hidden = !gb || (!!states.dir && !useFolder());
+  if (body.hidden) { if (!gb) { $('#stWhere').textContent = 'Load a game first, then save states for it here.'; $('#stWhereBtns').textContent = ''; } return; }
+  $('#stGame').textContent = gb.cart.title;
+  let items = [];
+  try { items = await listStates(gb.cart.key); } catch (e) { folderTrouble(e); return; }
+  items.sort((p, q) => (q.rec.t || 0) - (p.rec.t || 0));
+  states.items = items;
+  const ul = $('#stList');
+  ul.textContent = '';
+  $('#stEmpty').hidden = items.length > 0;
+  for (const it of items) {
+    const li = document.createElement('li'); li.className = 'sti';
+    const cv = document.createElement('canvas'); cv.width = 160; cv.height = 144; drawThumb(cv, it.rec);
+    const meta = document.createElement('div'); meta.className = 'stm';
+    const nm = document.createElement('b'); nm.textContent = it.rec.name || 'Untitled';
+    const when = document.createElement('span'); when.textContent = fmtTime(it.rec.t || Date.now());
+    meta.append(nm, when);
+    const act = document.createElement('div'); act.className = 'sta';
+    const load = document.createElement('button'); load.className = 'sb'; load.textContent = 'Load';
+    load.addEventListener('click', () => loadStateItem(it));
+    const over = document.createElement('button'); over.className = 'sb ghost'; over.textContent = 'Overwrite';
+    armed(over, 'Tap to confirm', () => saveStateItem(it));
+    const del = document.createElement('button'); del.className = 'x'; del.setAttribute('aria-label', 'Delete ' + (it.rec.name || 'state'));
+    del.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>';
+    del.addEventListener('click', async () => {
+      if (!del.classList.contains('arm')) {
+        del.classList.add('arm');
+        toast('Tap the bin again to delete “' + (it.rec.name || 'state') + '”.');
+        setTimeout(() => del.classList.remove('arm'), 3000);
+        return;
+      }
+      try { await removeState(it.id); toast('Deleted “' + (it.rec.name || 'state') + '”.'); } catch (e) { folderTrouble(e); return; }
+      refreshStates();
+    });
+    act.append(load, over, del);
+    li.append(cv, meta, act);
+    ul.appendChild(li);
+  }
+}
+async function saveStateItem(it) {
+  const gb = st.gb;
+  if (!gb) return;
+  const rec = stateRecord(gb, it ? it.rec.name : ($('#stName').value.trim() || fmtTime(Date.now())));
+  try { await writeState(it ? it.id : null, rec); } catch (e) { folderTrouble(e); return; }
+  if (!it) $('#stName').value = '';
+  toast((it ? 'Overwrote “' : 'Saved “') + rec.name + '”.');
+  refreshStates();
+}
+function loadStateItem(it) {
+  const gb = st.gb;
+  if (!gb || it.rec.key !== gb.cart.key) { toast('That state belongs to a different game.'); return; }
+  try {
+    gb.loadState(decodeState(JSON.parse(JSON.stringify(it.rec.state))));
+  } catch (e) { toast('Couldn\'t load that state: ' + e.message); return; }
+  st.locked = false;
+  draw();
+  closeMenu();
+  toast('Loaded “' + (it.rec.name || 'state') + '”.');
+}
+async function chooseFolder() {
+  let h;
+  try { h = await window.showDirectoryPicker({ id: 'dotmatrix-states', mode: 'readwrite', startIn: 'documents' }); }
+  catch (e) {
+    if (e && e.name === 'AbortError') return;
+    toast('Couldn\'t use that folder. On Android, pick or create one inside Documents, not Download itself.');
+    return;
+  }
+  states.dir = h; states.perm = 'granted';
+  idbPut('misc', h, 'stateDir').catch(() => {});
+  // Move any states kept in this browser into the folder.
+  const inBrowser = await idbAll('states').catch(() => []);
+  let moved = 0;
+  for (const r of inBrowser) {
+    try {
+      const rec = Object.assign({}, r); delete rec.id;
+      const taken = new Set();
+      for await (const [name] of h.entries()) taken.add(name);
+      const name = fileNameFor(rec.title, rec.name, taken);
+      const fh = await h.getFileHandle(name, { create: true });
+      const w = await fh.createWritable(); await w.write(JSON.stringify(rec)); await w.close();
+      await idbDel('states', r.id);
+      moved++;
+    } catch (e) { break; }
+  }
+  if (moved) toast(`Moved ${moved} save state${moved > 1 ? 's' : ''} from this browser into ${h.name}.`);
+  refreshStates();
+}
+function forgetFolder() {
+  states.dir = null; states.perm = 'none';
+  idbDel('misc', 'stateDir').catch(() => {});
+  toast('New save states will be kept in this browser. Files in the folder are untouched.');
+  refreshStates();
+}
+(async () => {
+  if (!states.canFolder) return;
+  try {
+    const h = await idbGet('misc', 'stateDir');
+    if (h && h.kind === 'directory') {
+      states.dir = h;
+      states.perm = await h.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt');
+    }
+  } catch (e) { /* no stored folder */ }
+})();
+function openStates() {
+  st.menu = true;
+  $('#scrim').hidden = false; $('#stSheet').hidden = false; $('#sheet').hidden = true;
+  syncCapture();
+  refreshStates();
+  $('#stX').focus();
+}
+$('#bStates').addEventListener('click', openStates);
+$('#stX').addEventListener('click', closeMenu);
+$('#stForm').addEventListener('submit', (e) => { e.preventDefault(); saveStateItem(null); });
 
 window.__dotmatrix = { get gb() { return st.gb; } }; // handy for debugging from the console
 
