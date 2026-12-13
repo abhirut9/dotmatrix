@@ -378,8 +378,22 @@
       }
     }
 
+    // Advance the sound hardware. Waveform timers only matter for what you hear, so when
+    // nobody is listening (muted, paused) they're skipped entirely to save battery.
     tick(cyc) {
-      if (this.on) {
+      if (!this.capture) return;
+      while (cyc > 0) {
+        let d = Math.ceil(this.cyclesPerSample - this.sampleClock);
+        if (d < 1) d = 1;
+        if (d > cyc) d = cyc;
+        if (this.on) this.advance(d);
+        this.sampleClock += d; cyc -= d;
+        if (this.sampleClock >= this.cyclesPerSample) { this.sampleClock -= this.cyclesPerSample; this.mix(); }
+      }
+    }
+
+    advance(cyc) {
+      {
         const ch = this.ch;
         for (let i = 0; i < 2; i++) {
           const c = ch[i];
@@ -397,12 +411,6 @@
           n.lfsr = (n.lfsr >> 1) | (x << 14);
           if (n.width) n.lfsr = (n.lfsr & ~0x40) | (x << 6);
         }
-      }
-      if (!this.capture) return;
-      this.sampleClock += cyc;
-      while (this.sampleClock >= this.cyclesPerSample) {
-        this.sampleClock -= this.cyclesPerSample;
-        this.mix();
       }
     }
 
@@ -479,6 +487,8 @@
       this.spriteMask = new Uint8Array(160);
       this.keys = 0;
       this.cheats = []; // parsed GameShark codes, re-applied every VBlank
+      this.idleSkip = true;
+      this.sel = [];
       this.reset();
     }
 
@@ -585,7 +595,7 @@
           this.lcdc = v;
           if (was && !(v & 0x80)) {
             this.ly = 0; this.dot = 0; this.mode = 0; this.winLine = 0;
-            this.back.fill(0); this.front.fill(0);
+            this.back.fill(0); this.front.fill(0); this.frames++;
             this.statLine = false;
           } else if (!was && (v & 0x80)) {
             this.ly = 0; this.dot = 0; this.mode = 2; this.winLine = 0;
@@ -640,17 +650,36 @@
       if (this.tima > 0xFF) { this.tima = this.tma; this.if |= 4; }
     }
 
+    // TIMA ticks on each falling edge of one DIV bit, and the sound sequencer on bit 12:
+    // count the edges crossed instead of walking every cycle.
     tickTimer(cyc) {
-      for (let i = 0; i < cyc; i += 4) {
-        const old = this.divCounter;
-        const now = (old + 4) & 0xFFFF;
-        this.divCounter = now;
-        if (this.tac & 4) {
-          const bit = TIMER_BITS[this.tac & 3];
-          if ((old & bit) && !(now & bit)) this.incTima();
-        }
-        if ((old & 0x1000) && !(now & 0x1000)) this.apu.frameSeq();
+      const old = this.divCounter, now = old + cyc;
+      this.divCounter = now & 0xFFFF;
+      if (this.tac & 4) {
+        const per = TIMER_BITS[this.tac & 3] << 1;
+        for (let n = Math.floor(now / per) - Math.floor(old / per); n > 0; n--) this.incTima();
       }
+      for (let n = (now >> 13) - (old >> 13); n > 0; n--) this.apu.frameSeq();
+    }
+
+    // While the CPU is halted nothing happens until the next hardware event, so jump
+    // straight to it instead of stepping 4 cycles at a time. Each jump ends exactly where
+    // stepping would have seen the event, so the result is identical.
+    idleCycles() {
+      let n = this.frameBudget > 0 ? this.frameBudget : 4;
+      if (!this.idleSkip) return 4;
+      if (this.lcdc & 0x80) {
+        const next = this.ly >= 144 ? 456 : this.mode === 2 ? 80 : this.mode === 3 ? 252 : 456;
+        n = Math.min(n, next - this.dot);
+      }
+      const div = this.divCounter;
+      n = Math.min(n, 0x2000 - (div & 0x1FFF));
+      if (this.tac & 4) {
+        const per = TIMER_BITS[this.tac & 3] << 1;
+        n = Math.min(n, per - (div & (per - 1)) + (0xFF - this.tima) * per);
+      }
+      if (this.serialCycles > 0) n = Math.min(n, this.serialCycles);
+      return n < 4 ? 4 : n;
     }
 
     /* ---------------- PPU ---------------- */
@@ -732,12 +761,17 @@
 
       if (lcdc & 2) {
         const tall = lcdc & 4, hgt = tall ? 16 : 8, oam = this.oam;
-        const sel = [];
+        const sel = this.sel;
+        sel.length = 0;
         for (let i = 0; i < 40 && sel.length < 10; i++) {
           const sy = oam[i * 4] - 16;
-          if (ly >= sy && ly < sy + hgt) sel.push(i);
+          if (ly >= sy && ly < sy + hgt) {
+            // insertion sort: lower X first, then lower OAM index
+            let j = sel.length;
+            while (j > 0 && oam[sel[j - 1] * 4 + 1] > oam[i * 4 + 1]) { sel[j] = sel[j - 1]; j--; }
+            sel[j] = i;
+          }
         }
-        sel.sort((p, q) => (oam[p * 4 + 1] - oam[q * 4 + 1]) || (p - q));
         const drawn = this.spriteMask;
         drawn.fill(0);
         for (let k = 0; k < sel.length; k++) {
@@ -994,9 +1028,9 @@
     }
 
     tick(cyc) {
+      this.apu.tick(cyc);
       this.tickTimer(cyc);
       this.ppuTick(cyc);
-      this.apu.tick(cyc);
       if (this.serialCycles > 0) {
         this.serialCycles -= cyc;
         if (this.serialCycles <= 0) { this.sb = 0xFF; this.sc &= 0x7F; this.if |= 8; }
@@ -1005,7 +1039,7 @@
 
     step() {
       let cyc;
-      if (this.halted || this.locked) cyc = 4;
+      if (this.halted || this.locked) cyc = this.idleCycles();
       else cyc = this.exec();
       if (this.imeDelay && --this.imeDelay === 0) this.ime = true;
       this.tick(cyc);

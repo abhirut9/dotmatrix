@@ -27,13 +27,13 @@ button{font:inherit;color:inherit;cursor:pointer}
 <body>
 
 <style>
-.device{position:relative;max-width:460px;min-height:100dvh;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left)) 20px;background:linear-gradient(180deg,#ffd24d 0%,var(--shell) 30%,var(--shell2) 100%);display:grid;grid-template-rows:auto auto auto 1fr;gap:10px;grid-template-areas:"top" "screen" "status" "pad"}
+.device{--shellTop:#ffd24d;--face:#4a3a08;--icbg:#0000000f;--padc:#232327;color:var(--ink);position:relative;max-width:460px;min-height:100dvh;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left)) 20px;background:linear-gradient(180deg,var(--shellTop) 0%,var(--shell) 30%,var(--shell2) 100%);display:grid;grid-template-rows:auto auto auto 1fr;gap:10px;grid-template-areas:"top" "screen" "status" "pad"}
 @media (min-width:620px) and (min-height:760px){.device{min-height:0;margin:28px auto;border-radius:34px;box-shadow:0 2px 0 #fff6 inset,0 -6px 0 #0000001a inset,0 30px 60px #0007;padding:16px 24px 28px}}
 .top{grid-area:top;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .logo{font:700 20px/1 Silkscreen,monospace;margin:0;display:flex;align-items:center;gap:8px}
 .logo i{display:block;width:18px;height:18px;border-radius:4px;background:conic-gradient(var(--tomato) 0 25%,var(--ink) 0 50%,var(--tomato) 0 75%,var(--ink) 0)}
 .ics{display:flex;gap:6px}
-.ic{width:44px;height:44px;border:0;border-radius:50%;background:#0000000f;display:grid;place-items:center}
+.ic{width:44px;height:44px;border:0;border-radius:50%;background:var(--icbg);display:grid;place-items:center}
 .ic svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ic[aria-pressed=true]{background:var(--ink)}.ic[aria-pressed=true] svg{stroke:var(--shell)}
 @media (max-width:389px){.logo span{display:none}}
@@ -67,7 +67,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .ovb.ghost{border-color:transparent;text-decoration:underline;text-underline-offset:3px;min-height:36px}
 .status{grid-area:status;display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 4px;font-size:13px;line-height:1.3}
 .status b{font:700 13px/1.3 Silkscreen,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.status span{color:#4a3a08;text-align:right}
+.status span{color:var(--face);text-align:right}
+.device[data-shell=midnight]{--shellTop:#2c2d33;--shell:#202126;--shell2:#18191d;--ink:#ececf1;--face:#a3a5b2;--icbg:#ffffff14;--bezel:#0d0e11;--padc:#3a3b42}
 .status .chip{flex:none;margin-right:auto;padding:2px 6px;border-radius:4px;background:var(--tomato);color:#fff;font:400 13px/1.2 Silkscreen,monospace}
 .status .chip[hidden]{display:none}
 </style>
@@ -102,6 +103,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .pad{grid-area:pad;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;align-items:center;gap:16px 0;padding-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dpad{position:relative;width:clamp(136px,40vw,178px);aspect-ratio:1;justify-self:start}
 .dpad svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.dpad .padb{fill:var(--padc)}
 .dpad .hl{fill:#fff;opacity:0;transition:opacity .06s}
 .dpad .ar{fill:#55555e;transition:fill .06s}
 .dpad[data-dir~=up] .hl-up,.dpad[data-dir~=down] .hl-down,.dpad[data-dir~=left] .hl-left,.dpad[data-dir~=right] .hl-right{opacity:.1}
@@ -128,7 +130,7 @@ button{font:inherit;color:inherit;cursor:pointer}
       <svg viewBox="0 0 120 120" aria-hidden="true">
         <defs><radialGradient id="dim" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#17171a"/><stop offset="1" stop-color="#2c2c31"/></radialGradient></defs>
         <path transform="translate(0 5)" fill="#0b0b0e" d="M46 2H74Q80 2 80 8V40H112Q118 40 118 46V74Q118 80 112 80H80V112Q80 118 74 118H46Q40 118 40 112V80H8Q2 80 2 74V46Q2 40 8 40H40V8Q40 2 46 2Z"/>
-        <path fill="#232327" d="M46 2H74Q80 2 80 8V40H112Q118 40 118 46V74Q118 80 112 80H80V112Q80 118 74 118H46Q40 118 40 112V80H8Q2 80 2 74V46Q2 40 8 40H40V8Q40 2 46 2Z"/>
+        <path class="padb" d="M46 2H74Q80 2 80 8V40H112Q118 40 118 46V74Q118 80 112 80H80V112Q80 118 74 118H46Q40 118 40 112V80H8Q2 80 2 74V46Q2 40 8 40H40V8Q40 2 46 2Z"/>
         <rect class="hl hl-up" x="40" y="2" width="40" height="38" rx="6"/><rect class="hl hl-down" x="40" y="80" width="40" height="38" rx="6"/>
         <rect class="hl hl-left" x="2" y="40" width="38" height="40" rx="6"/><rect class="hl hl-right" x="80" y="40" width="38" height="40" rx="6"/>
         <circle cx="60" cy="60" r="12" fill="url(#dim)"/>
@@ -160,6 +162,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .row{display:flex;flex-wrap:wrap;gap:8px}
 .sb{min-height:44px;padding:0 18px;border:1.5px solid var(--sink);border-radius:22px;background:var(--sink);color:var(--sheet);font:500 15px/1 Rubik,sans-serif}
 .sb.ghost{background:transparent;color:var(--sink)}
+#shellRow .sb[aria-pressed=true]{background:var(--sink);color:var(--sheet)}
 .sb[disabled]{opacity:.4;cursor:default}
 .note{margin:10px 0 0;font-size:14px;line-height:1.45;color:var(--muted);max-width:62ch}
 .note strong{color:var(--sink);font-weight:500}
@@ -216,6 +219,14 @@ button{font:inherit;color:inherit;cursor:pointer}
     </form>
     <ul class="cl" id="gsList"></ul>
     <p class="note" id="gsNote">Enter 8-character GameShark codes. Like the real accessory, each one rewrites a byte of the game's memory every frame. Game Genie codes aren't supported yet.</p>
+  </div>
+  <div class="grp">
+    <h3>Handheld colour</h3>
+    <div class="row" id="shellRow">
+      <button class="sb ghost" data-shell="sunflower" aria-pressed="true">Sunflower</button>
+      <button class="sb ghost" data-shell="midnight" aria-pressed="false">Midnight</button>
+    </div>
+    <p class="note">Midnight is easier on the battery: on OLED screens, like a Pixel's, dark pixels use much less power than bright yellow ones.</p>
   </div>
   <div class="grp">
     <h3>Screen tint</h3>
@@ -385,6 +396,11 @@ function syncCapture() {
   if (!apu) return;
   const on = !!actx && st.sound && st.running && !st.menu;
   if (on !== apu.capture) { apu.capture = on; apu.take(); nextT = 0; }
+  // Let the phone power its audio hardware down while nothing is playing.
+  if (actx) {
+    if (on && actx.state === 'suspended') actx.resume().catch(() => {});
+    else if (!on && actx.state === 'running') actx.suspend().catch(() => {});
+  }
 }
 function pushAudio() {
   const apu = st.gb.apu;
@@ -426,7 +442,10 @@ function frame(now) {
   let steps = 0;
   while (acc >= FRAME_MS && steps < 4) { for (let i = 0; i < per; i++) gb.runFrame(); acc -= FRAME_MS; steps++; }
   if (acc > FRAME_MS * 4) acc = 0;
-  if (steps) { draw(); pushAudio(); }
+  if (steps) {
+    if (gb.frames !== st.drawn) { st.drawn = gb.frames; draw(); }
+    pushAudio();
+  }
   if (gb.locked && !st.locked) {
     st.locked = true;
     toast('The game stopped: the CPU hit an invalid instruction at $' + gb.pc.toString(16).toUpperCase().padStart(4, '0') + '.');
@@ -1117,9 +1136,18 @@ $('#bStates').addEventListener('click', openStates);
 $('#stX').addEventListener('click', closeMenu);
 $('#stForm').addEventListener('submit', (e) => { e.preventDefault(); saveStateItem(null); });
 
-window.__dotmatrix = { get gb() { return st.gb; } }; // handy for debugging from the console
+window.__dotmatrix = { get gb() { return st.gb; }, get audio() { return actx ? actx.state : 'none'; } }; // handy for debugging from the console
+
+function setShell(id) {
+  if (id !== 'midnight') id = 'sunflower';
+  $('#device').dataset.shell = id;
+  for (const b of document.querySelectorAll('#shellRow .sb')) b.setAttribute('aria-pressed', String(b.dataset.shell === id));
+  store.set('shell', id);
+}
+for (const b of document.querySelectorAll('#shellRow .sb')) b.addEventListener('click', () => setShell(b.dataset.shell));
 
 /* ---------- start ---------- */
+setShell(store.get('shell', 'sunflower'));
 setPalette(store.get('palette', 'pea'));
 setSound(store.get('sound', true));
 overlay('empty');
