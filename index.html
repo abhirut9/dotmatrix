@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A Game Boy emulator that runs in the browser: load your own .gb cartridge dump and play it with an on-screen D-pad, A and B buttons, or a keyboard. Styled as a sunflower-yellow handheld with a green dot-matrix screen, sound, fast forward and battery saves. Also known as a GB or DMG emulator, a retro handheld or a homebrew console.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" crossorigin="anonymous">
 <style>
 /* VOICE: a bright, tactile toy you hold; few words, chunky controls
    IDEA: the page is the handheld itself, held upright in your hand
@@ -55,8 +55,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 .bz{display:flex;align-items:center;gap:8px;margin:0 0 8px 2px;font:400 13px/1 Silkscreen,monospace;color:#9fa2b3}
 .led{width:9px;height:9px;border-radius:50%;background:#55303a;transition:background .3s,box-shadow .3s}
 .led.lit{background:#ff4b3a;box-shadow:0 0 8px #ff4b3acc}
-.lcd{position:relative;margin:0 auto;width:min(100%,max(220px,calc((100dvh - 372px) * 1.1111)));aspect-ratio:160/144;background:var(--lcd0);border-radius:3px;overflow:hidden;box-shadow:0 0 0 2px #0000004d}
+.lcd{--ar:1.1111;position:relative;margin:0 auto;width:min(100%,max(220px,calc((100dvh - 372px) * var(--ar))));aspect-ratio:160/144;background:var(--lcd0);border-radius:3px;overflow:hidden;box-shadow:0 0 0 2px #0000004d}
 .lcd canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+.lcd canvas[hidden]{display:none}
+.lcd[data-sys=gba]{--ar:1.5;aspect-ratio:240/160;background:#000}
 .ov{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:9px;padding:12px;text-align:center;background:color-mix(in srgb,var(--lcd0) 93%,transparent);color:var(--lcd3);font-family:Silkscreen,monospace}
 .ov[hidden],.ov>[hidden]{display:none}
 .ov>div{display:grid;justify-items:center;gap:9px}
@@ -76,6 +78,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div class="bz"><span class="led" id="led"></span>Power</div>
     <div class="lcd">
       <canvas id="lcd" width="160" height="144" aria-label="Game screen"></canvas>
+      <canvas id="gbaCanvas" width="240" height="160" aria-label="Game screen" hidden></canvas>
       <div class="ov" id="ov">
         <div id="ovEmpty">
           <p class="ovh">No cartridge</p>
@@ -99,8 +102,8 @@ button{font:inherit;color:inherit;cursor:pointer}
   <p class="status"><b id="gTitle">No cartridge</b><em class="chip" id="gCheat" hidden>Cheat on</em><span id="gSave"></span></p>
 
 <style>
-.dpad,.ab,.ss,.dpad *,.ab *,.ss *{touch-action:none}
-.pad{grid-area:pad;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;align-items:center;gap:16px 0;padding-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dpad,.ab,.ss,.lr,.dpad *,.ab *,.ss *,.lr *{touch-action:none}
+.pad{grid-area:pad;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr auto;align-items:center;gap:16px 0;padding-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dpad{position:relative;width:clamp(136px,40vw,178px);aspect-ratio:1;justify-self:start}
 .dpad svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .dpad .padb{fill:var(--padc)}
@@ -113,6 +116,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .btn.a{top:2%;right:2%}.btn.b{bottom:9%;left:2%}
 .btn.on{transform:translateY(4px);box-shadow:0 1px 0 #a8301b,0 2px 4px #0003}
 .ss{grid-column:1/-1;justify-self:center;display:flex;gap:22px;padding-bottom:4px}
+.lr{grid-column:1/-1;grid-row:1;display:flex;justify-content:space-between}.lr[hidden]{display:none}
+.dpad,.ab{grid-row:2}.ss{grid-row:3}
+.lr .pill{width:104px;border-radius:10px 10px 17px 17px}
 .pill{width:86px;min-height:34px;border:0;border-radius:17px;background:var(--pill);box-shadow:0 3px 0 #1b1b20;color:#d7d8de;font:400 13px/1 Silkscreen,monospace;transition:transform .05s,box-shadow .05s}
 .pill.on{transform:translateY(3px);box-shadow:0 0 0 #1b1b20}
 @media (orientation:landscape) and (max-height:560px){
@@ -121,6 +127,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   .dpad{grid-area:dpad;justify-self:center;width:clamp(120px,22vw,168px)}
   .ab{grid-area:ab;justify-self:center;width:clamp(130px,24vw,180px)}
   .ss{grid-area:ss}
+  .lr{display:contents}.lr .pill:first-child{grid-area:dpad;align-self:start;justify-self:center}.lr .pill:last-child{grid-area:ab;align-self:start;justify-self:center}
   .lcd{width:auto;height:calc(100dvh - 150px);max-height:420px}
   .bezel{padding:8px 10px 10px}.bz{display:none}
 }
@@ -141,6 +148,10 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div class="ab">
       <button type="button" tabindex="-1" class="btn b" data-key="b" aria-label="B button">B</button>
       <button type="button" tabindex="-1" class="btn a" data-key="a" aria-label="A button">A</button>
+    </div>
+    <div class="lr" id="lr" hidden>
+      <button type="button" tabindex="-1" class="pill" data-key="l">L</button>
+      <button type="button" tabindex="-1" class="pill" data-key="r">R</button>
     </div>
     <div class="ss">
       <button type="button" tabindex="-1" class="pill" data-key="select">Select</button>
@@ -286,10 +297,12 @@ const PALETTES = {
   pocket: { name: 'Pocket', c: ['#e6e6dc', '#a7a8a0', '#5d5f5a', '#1f201e'] },
   dusk: { name: 'Dusk', c: ['#fbe7c6', '#e9a06b', '#a34f63', '#3a1f3d'] },
 };
-const NAMES = ['right', 'left', 'up', 'down', 'a', 'b', 'select', 'start'];
-const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'a', KeyK: 'a', KeyZ: 'b', KeyJ: 'b', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select', Backspace: 'select' };
+const NAMES = ['right', 'left', 'up', 'down', 'a', 'b', 'select', 'start', 'l', 'r'];
+const GB_KEYS = new Set(['right', 'left', 'up', 'down', 'a', 'b', 'select', 'start']);
+const GBA_NAMES = { right: 'Right', left: 'Left', up: 'Up', down: 'Down', a: 'A', b: 'B', select: 'Select', start: 'Start', l: 'L', r: 'R' };
+const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'a', KeyK: 'a', KeyZ: 'b', KeyJ: 'b', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select', Backspace: 'select', KeyA: 'l', KeyS: 'r' };
 
-const st = { cheats: [], gb: null, bytes: null, name: '', running: false, menu: false, speed: 1, turboKey: false, sound: true, palette: 'pea', locked: false };
+const st = { sys: 'gb', gba: null, cheats: [], gb: null, bytes: null, name: '', running: false, menu: false, speed: 1, turboKey: false, sound: true, palette: 'pea', locked: false };
 const store = {
   get(k, d) { try { const v = localStorage.getItem('dm:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('dm:' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
@@ -392,6 +405,7 @@ function ensureAudio() {
 }
 const speedNow = () => (st.speed > 1 || st.turboKey) ? 3 : 1;
 function syncCapture() {
+  if (st.sys === 'gba') { gbaSound(); return; }
   const apu = st.gb && st.gb.apu;
   if (!apu) return;
   const on = !!actx && st.sound && st.running && !st.menu;
@@ -453,19 +467,23 @@ function frame(now) {
   raf = requestAnimationFrame(frame);
 }
 function run() {
-  if (!st.gb || st.running) return;
+  if ((!st.gb && st.sys !== 'gba') || st.running) return;
   st.running = true; last = performance.now(); acc = 0;
   $('#led').classList.add('lit');
   syncCapture();
+  if (st.sys === 'gba') { gbaRun(true); return; }
   if (!raf) raf = requestAnimationFrame(frame);
 }
 function stop() {
   st.running = false;
   $('#led').classList.remove('lit');
+  if (st.sys === 'gba') gbaRun(false);
   syncCapture();
 }
 function resume() {
-  if (!st.gb || !st.running || st.menu) return;
+  if (!st.running || st.menu || document.hidden) return;
+  if (st.sys === 'gba') { gbaRun(true); syncCapture(); return; }
+  if (!st.gb) return;
   last = performance.now(); acc = 0;
   syncCapture();
   if (!raf) raf = requestAnimationFrame(frame);
@@ -510,6 +528,7 @@ function applyRecord(gb, rec) {
   try { gb.cart.loadSave(unb64(rec.ram || ''), rec.rtc || null); return true; } catch (e) { return false; }
 }
 function persist() {
+  if (st.sys === 'gba') { gbaPersist(); return; }
   const gb = st.gb;
   if (!gb || !gb.cart.hasBattery || !st.saveKey || !gb.cart.dirty) return;
   gb.cart.dirty = false;
@@ -520,13 +539,20 @@ function persist() {
 }
 setInterval(persist, 2000);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) persist();
+  if (document.hidden) { persist(); if (st.sys === 'gba') gbaRun(false); }
   else resume();
 });
 window.addEventListener('pagehide', persist);
 function updateSaveInfo() {
   const gb = st.gb;
   let line = '', info;
+  if (st.sys === 'gba') {
+    line = st.savedAt ? 'Saved ' + fmtTime(st.savedAt) : '';
+    info = (st.savedAt ? `Last saved ${fmtTime(st.savedAt)}. ` : '') + 'Game Boy Advance saves are kept by mGBA in this browser on this device only.';
+    $('#gSave').textContent = line; $('#saveInfo').textContent = info;
+    $('#mExport').disabled = false; $('#mImport').disabled = false;
+    return;
+  }
   if (!gb) info = 'Load a game to see its save.';
   else if (!gb.cart.hasBattery) { info = 'This cartridge has no battery memory, so it can\'t save.'; line = 'No save memory'; }
   else {
@@ -585,16 +611,186 @@ async function cachedRom() {
   } catch (e) { return null; }
 }
 
+/* ---------- Game Boy Advance (mGBA) ---------- */
+// GBA games run on mGBA's WebAssembly build (in ./mgba/). It needs a cross-origin isolated page
+// for its threads; on GitHub Pages, coi.js (a service worker) provides that.
+const isGBA = (b) => b.length >= 0xC0 && b[0xB2] === 0x96;
+function gbaHeader(b) {
+  const txt = (from, to) => { let s = ''; for (let i = from; i < to; i++) { const c = b[i]; if (!c) break; if (c >= 32 && c < 127) s += String.fromCharCode(c); } return s.trim(); };
+  const title = txt(0xA0, 0xAC) || 'UNTITLED', code = txt(0xAC, 0xB0);
+  return { title, code, key: 'GBA-' + (title + '-' + code).replace(/[^A-Za-z0-9]+/g, '-') + '-' + b[0xBD].toString(16).padStart(2, '0') };
+}
+let mgba = null, mgbaLoading = null;
+function getMgba() {
+  if (mgba) return Promise.resolve(mgba);
+  if (!mgbaLoading) {
+    mgbaLoading = (async () => {
+      const mod = await import('./mgba/mgba.wrapper.js');
+      const M = await mod.default({ canvas: $('#gbaCanvas') });
+      await M.FSInit();
+      try { M.toggleInput(false); } catch (e) { /* older builds */ }
+      try { M.setCoreSettings({ allowOpposingDirections: false }); } catch (e) { /* optional */ }
+      mgba = M;
+      return M;
+    })();
+    mgbaLoading.catch(() => { mgbaLoading = null; });
+  }
+  return mgbaLoading;
+}
+function showSystem(sys) {
+  const gba = sys === 'gba';
+  $('.lcd').dataset.sys = gba ? 'gba' : 'gb';
+  $('#lcd').hidden = gba; $('#gbaCanvas').hidden = !gba;
+  $('#lr').hidden = !gba;
+}
+function leaveGBA() {
+  if (st.sys === 'gba' && mgba) { gbaPersist(true); try { mgba.quitGame(); } catch (e) { /* nothing running */ } }
+  st.sys = 'gb'; st.gba = null;
+  showSystem('gb');
+}
+async function bootGBA(bytes, name, opts) {
+  const h = gbaHeader(bytes);
+  $('#ovTitle').textContent = h.title;
+  const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  if (inFrame) return showError('Game Boy Advance games run on the GitHub version of Dot Matrix. Claude\'s page viewer doesn\'t allow the multi-threading that mGBA needs.');
+  if (!window.crossOriginIsolated) {
+    if (!('serviceWorker' in navigator)) return showError('This browser can\'t run Game Boy Advance games here.');
+    $('#ovNote').textContent = 'Setting up Game Boy Advance support. The page reloads once…';
+    $('#ovPlay').disabled = true; overlay('ready');
+    await cacheRom(name, bytes);
+    try {
+      await navigator.serviceWorker.register('coi.js');
+      await navigator.serviceWorker.ready;
+    } catch (e) { return showError('Couldn\'t set up Game Boy Advance support: ' + (e.message || e)); }
+    try { sessionStorage.setItem('dm:resume', '1'); } catch (e) { /* fine */ }
+    location.reload();
+    return;
+  }
+  $('#ovNote').textContent = 'Starting the Game Boy Advance core…';
+  $('#ovPlay').disabled = true; overlay('ready');
+  let M;
+  try { M = await getMgba(); }
+  catch (e) { return showError('Couldn\'t start mGBA, the Game Boy Advance core: ' + ((e && e.message) || e)); }
+  if (st.gb) persist();
+  try { M.quitGame(); } catch (e) { /* nothing running */ }
+  const paths = M.filePaths();
+  const base = (safeName(name.replace(/\.[^.]+$/, '')) || h.title).replace(/ /g, '_');
+  const romPath = paths.gamePath + '/' + base + '.gba';
+  const savPath = paths.savePath + '/' + base + '.sav';
+  let hadSave = !!opts.save;
+  try {
+    M.FS.writeFile(romPath, bytes);
+    if (opts.save) M.FS.writeFile(savPath, opts.save);
+    else { const a = M.FS.analyzePath(savPath); hadSave = a.exists && a.object && a.object.usedBytes > 0; }
+  } catch (e) { return showError('Couldn\'t copy the game into mGBA: ' + e.message); }
+  if (!M.loadGame(romPath)) return showError('mGBA couldn\'t start this game.');
+  // mGBA only reports to listeners added after a game is loaded.
+  M.addCoreCallbacks({ saveDataUpdatedCallback: () => { st.gbaDirty = true; } });
+  try { M.pauseGame(); } catch (e) { /* fine */ }
+  st.gb = null; st.sys = 'gba'; st.locked = false;
+  st.gba = { M, base, romPath, key: h.key, title: h.title };
+  st.bytes = bytes; st.name = name; st.saveKey = null; st.savedAt = 0;
+  pressed.clear(); applyKeys();
+  showSystem('gba');
+  $('#gTitle').textContent = h.title;
+  $('#mRestart').disabled = false;
+  renderCheats();
+  let note = 'Game Boy Advance game, running on mGBA.';
+  if (hadSave) note += ' Your save is loaded.';
+  $('#ovNote').textContent = note;
+  $('#ovPlay').disabled = false;
+  overlay('ready');
+  updateSaveInfo();
+  if (opts.autoplay) { overlay(null); ensureAudio(); run(); }
+}
+function gbaRun(on) {
+  if (!mgba || st.sys !== 'gba') return;
+  try { if (on) mgba.resumeGame(); else mgba.pauseGame(); } catch (e) { /* fine */ }
+}
+function gbaSound() {
+  if (!mgba || st.sys !== 'gba') return;
+  const on = st.sound && st.running && !st.menu;
+  try {
+    mgba.setVolume(st.sound ? 100 : 0);
+    mgba.setFastForwardMultiplier(speedNow());
+    if (on) {
+      mgba.resumeAudio();
+      const ac = mgba.SDL2 && mgba.SDL2.audioContext;
+      if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+    } else mgba.pauseAudio();
+  } catch (e) { /* audio not ready yet */ }
+}
+function gbaKey(k, on) {
+  if (!mgba || !GBA_NAMES[k]) return;
+  try { if (on) mgba.buttonPress(GBA_NAMES[k]); else mgba.buttonUnpress(GBA_NAMES[k]); } catch (e) { /* fine */ }
+}
+let gbaSyncing = false;
+function gbaPersist(force) {
+  if (!mgba || (!st.gbaDirty && !force) || gbaSyncing) return;
+  const changed = st.gbaDirty;
+  st.gbaDirty = false; gbaSyncing = true;
+  mgba.FSSync().then(() => { if (changed) { st.savedAt = Date.now(); keepStorage(); } updateSaveInfo(); })
+    .catch(() => { st.gbaDirty = true; })
+    .finally(() => { gbaSyncing = false; });
+}
+function gbaExportSave() {
+  const data = mgba && mgba.getSave();
+  if (!data || !data.length) { toast('There\'s no save yet. Save in the game first.'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+  a.download = st.gba.base + '.sav';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Save exported as ' + st.gba.base + '.sav.');
+}
+async function gbaImportSave(file) {
+  let buf;
+  try { buf = new Uint8Array(await file.arrayBuffer()); } catch (e) { toast('Couldn\'t read that file.'); return; }
+  closeMenu();
+  await boot(st.bytes, st.name, { save: buf, autoplay: true });
+  gbaPersist(true);
+  toast('Save imported. The game restarted with it.');
+}
+function gbaNewest(dir, suffix) {
+  let best = null, bt = -1;
+  for (const n of mgba.FS.readdir(dir)) {
+    if (!n.endsWith(suffix)) continue;
+    const m = mgba.FS.stat(dir + '/' + n).mtime, t = m && m.getTime ? m.getTime() : +m || 0;
+    if (t >= bt) { bt = t; best = dir + '/' + n; }
+  }
+  return best;
+}
+function gbaCaptureState(name) {
+  const M = mgba, p = M.filePaths(), g = st.gba;
+  if (!M.saveState(9)) throw new Error('mGBA couldn\'t capture the state');
+  const file = gbaNewest(p.saveStatePath, '.ss9');
+  if (!file) throw new Error('the state file wasn\'t written');
+  const data = M.FS.readFile(file);
+  let thumb = null;
+  try {
+    if (M.screenshot('dotmatrix-thumb.png')) thumb = 'data:image/png;base64,' + b64(M.FS.readFile(p.screenshotsPath + '/dotmatrix-thumb.png'));
+  } catch (e) { /* no thumbnail */ }
+  return { format: 'dotmatrix-state', v: 1, system: 'gba', key: g.key, title: g.title, name, t: Date.now(), state: { $b64: b64(data) }, thumb };
+}
+function gbaRestoreState(rec) {
+  const M = mgba, p = M.filePaths();
+  if (rec.system !== 'gba' || !rec.state || typeof rec.state.$b64 !== 'string') throw new Error('not a Game Boy Advance state');
+  M.FS.writeFile(p.saveStatePath + '/' + st.gba.base + '.ss9', unb64(rec.state.$b64));
+  if (!M.loadState(9)) throw new Error('mGBA rejected it');
+}
+
 /* ---------- boot a cartridge ---------- */
 async function boot(bytes, name, opts = {}) {
   persist();
   stop();
   st.locked = false;
   if (!bytes || bytes.length < 0x150) return showError('That file is too small to be a Game Boy cartridge.');
+  if (isGBA(bytes)) return bootGBA(bytes, name, opts);
   if (bytes.length > 8 * 1024 * 1024) return showError('That file is larger than any Game Boy cartridge.');
   let gb;
   try { gb = new DM.GB(bytes); } catch (e) { return showError('That file doesn\'t look like a Game Boy cartridge.'); }
   if (gb.cart.cgbOnly) return showError(`${gb.cart.title} needs a Game Boy Color, which Dot Matrix doesn't emulate yet.`);
+  leaveGBA();
   st.gb = gb; st.bytes = bytes; st.name = name; st.savedAt = 0;
   st.saveKey = gb.cart.hasBattery && !opts.demo ? gb.cart.key : null;
   pressed.clear(); applyKeys();
@@ -667,7 +863,8 @@ function applyKeys() {
     const on = want.has(k);
     if (on !== pressed.has(k)) {
       if (on) pressed.add(k); else pressed.delete(k);
-      if (st.gb) st.gb.setKey(k, on);
+      if (st.sys === 'gba') gbaKey(k, on);
+      else if (st.gb && GB_KEYS.has(k)) st.gb.setKey(k, on);
     }
   }
   for (const el of keyEls) el.classList.toggle('on', pressed.has(el.dataset.key));
@@ -776,6 +973,7 @@ $('#mRestart').addEventListener('click', () => {
 let downloads = null;
 cap('downloads').then((d) => { downloads = d; });
 $('#mExport').addEventListener('click', async () => {
+  if (st.sys === 'gba') { gbaExportSave(); return; }
   const gb = st.gb;
   if (!gb) return;
   const rec = makeRecord(gb);
@@ -803,6 +1001,7 @@ $('#mExport').addEventListener('click', async () => {
 $('#mImport').addEventListener('click', () => $('#savFile').click());
 $('#savFile').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
+  if (f && st.sys === 'gba') { gbaImportSave(f); return; }
   if (!f || !st.bytes || !st.gb) return;
   let rec;
   try {
@@ -874,7 +1073,7 @@ function applyCheats() {
 }
 function renderCheats() {
   const gb = st.gb, addr = gb ? wildAddr(gb.cart) : 0;
-  $('#cheatGrp').hidden = !gb;
+  $('#cheatGrp').hidden = !gb || st.sys === 'gba';
   $('#wildBox').hidden = !addr;
   const wild = st.cheats.find((c) => c.wild && c.on);
   $('#wildSel').value = wild ? String(wild.wild) : '';
@@ -970,10 +1169,23 @@ async function removeState(id) {
   if (useFolder()) return states.dir.removeEntry(id);
   return idbDel('states', id);
 }
+function currentGame() {
+  if (st.sys === 'gba' && st.gba) return { key: st.gba.key, title: st.gba.title };
+  return st.gb ? { key: st.gb.cart.key, title: st.gb.cart.title } : null;
+}
 function stateRecord(gb, name) {
   return { format: 'dotmatrix-state', v: 1, key: gb.cart.key, title: gb.cart.title, name, t: Date.now(), state: encodeState(gb.saveState()) };
 }
 function drawThumb(canvas, rec) {
+  if (rec.system === 'gba') {
+    canvas.width = 240; canvas.height = 160;
+    if (rec.thumb && /^data:image\/png;base64,/.test(rec.thumb)) {
+      const im = new Image();
+      im.onload = () => canvas.getContext('2d').drawImage(im, 0, 0, 240, 160);
+      im.src = rec.thumb;
+    }
+    return;
+  }
   try {
     const packed = unb64(rec.state.mem.front.$b64);
     const shades = DM.unpack2(packed, new Uint8Array(23040));
@@ -1021,12 +1233,12 @@ function renderWhere() {
 }
 async function refreshStates() {
   renderWhere();
-  const gb = st.gb, body = $('#stBody');
-  body.hidden = !gb || (!!states.dir && !useFolder());
-  if (body.hidden) { if (!gb) { $('#stWhere').textContent = 'Load a game first, then save states for it here.'; $('#stWhereBtns').textContent = ''; } return; }
-  $('#stGame').textContent = gb.cart.title;
+  const game = currentGame(), body = $('#stBody');
+  body.hidden = !game || (!!states.dir && !useFolder());
+  if (body.hidden) { if (!game) { $('#stWhere').textContent = 'Load a game first, then save states for it here.'; $('#stWhereBtns').textContent = ''; } return; }
+  $('#stGame').textContent = game.title;
   let items = [];
-  try { items = await listStates(gb.cart.key); } catch (e) { folderTrouble(e); return; }
+  try { items = await listStates(game.key); } catch (e) { folderTrouble(e); return; }
   items.sort((p, q) => (q.rec.t || 0) - (p.rec.t || 0));
   states.items = items;
   const ul = $('#stList');
@@ -1062,17 +1274,25 @@ async function refreshStates() {
   }
 }
 async function saveStateItem(it) {
-  const gb = st.gb;
-  if (!gb) return;
-  const rec = stateRecord(gb, it ? it.rec.name : ($('#stName').value.trim() || fmtTime(Date.now())));
+  const gb = st.gb, name = it ? it.rec.name : ($('#stName').value.trim() || fmtTime(Date.now()));
+  let rec;
+  if (st.sys === 'gba') { try { rec = gbaCaptureState(name); } catch (e) { toast('Couldn\'t save the state: ' + e.message); return; } }
+  else if (gb) rec = stateRecord(gb, name);
+  else return;
   try { await writeState(it ? it.id : null, rec); } catch (e) { folderTrouble(e); return; }
   if (!it) $('#stName').value = '';
   toast((it ? 'Overwrote “' : 'Saved “') + rec.name + '”.');
   refreshStates();
 }
 function loadStateItem(it) {
-  const gb = st.gb;
-  if (!gb || it.rec.key !== gb.cart.key) { toast('That state belongs to a different game.'); return; }
+  const gb = st.gb, game = currentGame();
+  if (!game || it.rec.key !== game.key) { toast('That state belongs to a different game.'); return; }
+  if (st.sys === 'gba') {
+    try { gbaRestoreState(it.rec); } catch (e) { toast('Couldn\'t load that state: ' + e.message); return; }
+    closeMenu();
+    toast('Loaded “' + (it.rec.name || 'state') + '”.');
+    return;
+  }
   try {
     gb.loadState(decodeState(JSON.parse(JSON.stringify(it.rec.state))));
   } catch (e) { toast('Couldn\'t load that state: ' + e.message); return; }
@@ -1136,7 +1356,7 @@ $('#bStates').addEventListener('click', openStates);
 $('#stX').addEventListener('click', closeMenu);
 $('#stForm').addEventListener('submit', (e) => { e.preventDefault(); saveStateItem(null); });
 
-window.__dotmatrix = { get gb() { return st.gb; }, get audio() { return actx ? actx.state : 'none'; } }; // handy for debugging from the console
+window.__dotmatrix = { get gb() { return st.gb; }, get mgba() { return mgba; }, get sys() { return st.sys; }, get audio() { return actx ? actx.state : 'none'; } }; // handy for debugging from the console
 
 function setShell(id) {
   if (id !== 'midnight') id = 'sunflower';
@@ -1153,10 +1373,14 @@ setSound(store.get('sound', true));
 overlay('empty');
 updateSaveInfo();
 renderCheats();
+let resumeAfterReload = false;
+try { resumeAfterReload = sessionStorage.getItem('dm:resume') === '1'; sessionStorage.removeItem('dm:resume'); } catch (e) { /* fine */ }
 cachedRom().then((r) => {
   if (!r || !r.bytes || st.gb) return;
+  if (resumeAfterReload) { boot(new Uint8Array(r.bytes), r.name); return; }
   try {
-    const title = new DM.Cart(new Uint8Array(r.bytes)).title;
+    const bytes = new Uint8Array(r.bytes);
+    const title = isGBA(bytes) ? gbaHeader(bytes).title : new DM.Cart(bytes).title;
     const b = $('#ovContinue');
     b.textContent = 'Continue ' + title;
     b.hidden = false;
