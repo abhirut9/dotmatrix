@@ -58,7 +58,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .lcd{--ar:1.1111;position:relative;margin:0 auto;width:min(100%,max(220px,calc((100dvh - 372px) * var(--ar))));aspect-ratio:160/144;background:var(--lcd0);border-radius:3px;overflow:hidden;box-shadow:0 0 0 2px #0000004d}
 .lcd canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
 .lcd canvas[hidden]{display:none}
-.lcd[data-sys=gba]{--ar:1.5;aspect-ratio:240/160;background:#000}
+.lcd[data-sys=gba]{--ar:1.5;aspect-ratio:240/160;background:#000}.lcd[data-sys=gbc]{background:#000}
 .ov{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:9px;padding:12px;text-align:center;background:color-mix(in srgb,var(--lcd0) 93%,transparent);color:var(--lcd3);font-family:Silkscreen,monospace}
 .ov[hidden],.ov>[hidden]{display:none}
 .ov>div{display:grid;justify-items:center;gap:9px}
@@ -178,6 +178,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .note{margin:10px 0 0;font-size:14px;line-height:1.45;color:var(--muted);max-width:62ch}
 .note strong{color:var(--sink);font-weight:500}
 .sw{display:flex;gap:10px;flex-wrap:wrap}
+.tgl{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:10px;font-size:15px}.tgl input{width:22px;height:22px;margin:0;accent-color:var(--tomato)}
 .swb{display:grid;grid-template-columns:repeat(4,1fr);width:92px;height:44px;padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:none}
 .swb span{display:block}
 .swb[aria-pressed=true]{border-color:var(--sink);box-shadow:0 0 0 2px var(--sheet) inset}
@@ -196,7 +197,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .stf{display:flex;gap:8px;margin:4px 0 0}.stf .fld{flex:1}
 .stl{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
 .sti{display:grid;grid-template-columns:88px minmax(0,1fr);grid-template-areas:"th meta" "th act";gap:4px 12px;padding:10px;border:1px solid var(--line);border-radius:14px}
-.sti canvas{grid-area:th;width:88px;height:79px;border-radius:4px;image-rendering:pixelated;align-self:center}
+.sti canvas{grid-area:th;width:88px;height:auto;aspect-ratio:auto;border-radius:4px;image-rendering:pixelated;align-self:center}
 .stm{grid-area:meta;min-width:0}.stm b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stm span{font-size:14px;color:var(--muted)}
 .sta{grid-area:act;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .sta .sb{min-height:40px;padding:0 14px;font-size:14px}
@@ -211,11 +212,13 @@ button{font:inherit;color:inherit;cursor:pointer}
   <div class="grp">
     <h3>Game</h3>
     <div class="row">
-      <button class="sb" id="mLoad">Load .gb file</button>
+      <button class="sb" id="mLoad">Load game file</button>
       <button class="sb ghost" id="mRestart" disabled>Restart</button>
       <button class="sb ghost" id="mDemo">Demo cartridge</button>
     </div>
     <p class="note">Use a copy of a cartridge you own, made with a USB cartridge reader such as a GBxCart RW or GB Operator. The game file and your saves stay on this device and are never uploaded.</p>
+    <label class="tgl"><input type="checkbox" id="colorPref" checked> Play colour-enhanced Game Boy games in colour</label>
+    <p class="note" style="margin-top:4px">Games like Gold, Silver and Yellow also run on the original Game Boy. With this on they use mGBA, in full colour; with it off they use Dot Matrix's own emulator, in screen tints, where cheats work. Colour-only games like Crystal always use mGBA. Applies the next time you load the game.</p>
   </div>
   <div class="grp" id="cheatGrp">
     <h3>Cheats</h3>
@@ -548,7 +551,7 @@ function updateSaveInfo() {
   let line = '', info;
   if (st.sys === 'gba') {
     line = st.savedAt ? 'Saved ' + fmtTime(st.savedAt) : '';
-    info = (st.savedAt ? `Last saved ${fmtTime(st.savedAt)}. ` : '') + 'Game Boy Advance saves are kept by mGBA in this browser on this device only.';
+    info = (st.savedAt ? `Last saved ${fmtTime(st.savedAt)}. ` : '') + 'Saves for this game are kept by mGBA in this browser on this device only.';
     $('#gSave').textContent = line; $('#saveInfo').textContent = info;
     $('#mExport').disabled = false; $('#mImport').disabled = false;
     return;
@@ -637,66 +640,84 @@ function getMgba() {
   }
   return mgbaLoading;
 }
+// Game Boy Color games also go to mGBA: Color-only ones always (flag $C0, e.g. Crystal),
+// Color-enhanced ones (flag $80, e.g. Gold, Silver, Yellow) unless the player turned colour off.
+function mgbaKind(b) {
+  if (isGBA(b)) return 'gba';
+  if (b.length < 0x150) return null;
+  if (b[0x143] === 0xC0) return 'gbc';
+  if (b[0x143] === 0x80 && store.get('color', true)) return 'gbc';
+  return null;
+}
 function showSystem(sys) {
-  const gba = sys === 'gba';
-  $('.lcd').dataset.sys = gba ? 'gba' : 'gb';
-  $('#lcd').hidden = gba; $('#gbaCanvas').hidden = !gba;
-  $('#lr').hidden = !gba;
+  const m = sys === 'gba' || sys === 'gbc';
+  $('.lcd').dataset.sys = sys;
+  $('#lcd').hidden = m; $('#gbaCanvas').hidden = !m;
+  $('#lr').hidden = sys !== 'gba';
 }
 function leaveGBA() {
   if (st.sys === 'gba' && mgba) { gbaPersist(true); try { mgba.quitGame(); } catch (e) { /* nothing running */ } }
   st.sys = 'gb'; st.gba = null;
   showSystem('gb');
 }
-async function bootGBA(bytes, name, opts) {
-  const h = gbaHeader(bytes);
+async function bootGBA(bytes, name, opts, kind = 'gba') {
+  const gbc = kind === 'gbc';
+  let h;
+  if (gbc) { const c = new DM.Cart(bytes); h = { title: c.title, key: c.key }; } else h = gbaHeader(bytes);
+  const sysName = gbc ? 'Game Boy Color' : 'Game Boy Advance';
   $('#ovTitle').textContent = h.title;
   const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
-  if (inFrame) return showError('Game Boy Advance games run on the GitHub version of Dot Matrix. Claude\'s page viewer doesn\'t allow the multi-threading that mGBA needs.');
+  if (inFrame) return showError(sysName + ' games run on the GitHub version of Dot Matrix. Claude\'s page viewer doesn\'t allow the multi-threading that mGBA needs.');
   if (!window.crossOriginIsolated) {
-    if (!('serviceWorker' in navigator)) return showError('This browser can\'t run Game Boy Advance games here.');
-    $('#ovNote').textContent = 'Setting up Game Boy Advance support. The page reloads once…';
+    if (!('serviceWorker' in navigator)) return showError('This browser can\'t run ' + sysName + ' games here.');
+    $('#ovNote').textContent = 'Setting up ' + sysName + ' support. The page reloads once…';
     $('#ovPlay').disabled = true; overlay('ready');
     await cacheRom(name, bytes);
     try {
       await navigator.serviceWorker.register('coi.js');
       await navigator.serviceWorker.ready;
-    } catch (e) { return showError('Couldn\'t set up Game Boy Advance support: ' + (e.message || e)); }
+    } catch (e) { return showError('Couldn\'t set up ' + sysName + ' support: ' + (e.message || e)); }
     try { sessionStorage.setItem('dm:resume', '1'); } catch (e) { /* fine */ }
     location.reload();
     return;
   }
-  $('#ovNote').textContent = 'Starting the Game Boy Advance core…';
+  $('#ovNote').textContent = 'Starting mGBA…';
   $('#ovPlay').disabled = true; overlay('ready');
   let M;
   try { M = await getMgba(); }
-  catch (e) { return showError('Couldn\'t start mGBA, the Game Boy Advance core: ' + ((e && e.message) || e)); }
+  catch (e) { return showError('Couldn\'t start mGBA, the ' + sysName + ' engine: ' + ((e && e.message) || e)); }
   if (st.gb) persist();
   try { M.quitGame(); } catch (e) { /* nothing running */ }
   const paths = M.filePaths();
   const base = (safeName(name.replace(/\.[^.]+$/, '')) || h.title).replace(/ /g, '_');
-  const romPath = paths.gamePath + '/' + base + '.gba';
+  const romPath = paths.gamePath + '/' + base + (gbc ? '.gbc' : '.gba');
   const savPath = paths.savePath + '/' + base + '.sav';
-  let hadSave = !!opts.save;
+  let hadSave = !!opts.save, moved = false;
   try {
     M.FS.writeFile(romPath, bytes);
     if (opts.save) M.FS.writeFile(savPath, opts.save);
     else { const a = M.FS.analyzePath(savPath); hadSave = a.exists && a.object && a.object.usedBytes > 0; }
+    if (!hadSave && gbc) {
+      // A save made earlier with Dot Matrix's own emulator: carry it over.
+      const rec = store.get('sav:' + h.key, null);
+      if (rec && typeof rec.ram === 'string' && rec.ram) { M.FS.writeFile(savPath, unb64(rec.ram)); hadSave = moved = true; }
+    }
   } catch (e) { return showError('Couldn\'t copy the game into mGBA: ' + e.message); }
   if (!M.loadGame(romPath)) return showError('mGBA couldn\'t start this game.');
   // mGBA only reports to listeners added after a game is loaded.
   M.addCoreCallbacks({ saveDataUpdatedCallback: () => { st.gbaDirty = true; } });
   try { M.pauseGame(); } catch (e) { /* fine */ }
   st.gb = null; st.sys = 'gba'; st.locked = false;
-  st.gba = { M, base, romPath, key: h.key, title: h.title };
+  st.gba = { M, base, romPath, kind, key: h.key, title: h.title };
   st.bytes = bytes; st.name = name; st.saveKey = null; st.savedAt = 0;
   pressed.clear(); applyKeys();
-  showSystem('gba');
+  showSystem(kind);
   $('#gTitle').textContent = h.title;
   $('#mRestart').disabled = false;
   renderCheats();
-  let note = 'Game Boy Advance game, running on mGBA.';
-  if (hadSave) note += ' Your save is loaded.';
+  let note = gbc ? 'Game Boy Color game, running on mGBA in full colour.' : 'Game Boy Advance game, running on mGBA.';
+  if (moved) note += ' Your save from Dot Matrix\'s own emulator was carried over.';
+  else if (hadSave) note += ' Your save is loaded.';
   $('#ovNote').textContent = note;
   $('#ovPlay').disabled = false;
   overlay('ready');
@@ -774,7 +795,7 @@ function gbaCaptureState(name) {
 }
 function gbaRestoreState(rec) {
   const M = mgba, p = M.filePaths();
-  if (rec.system !== 'gba' || !rec.state || typeof rec.state.$b64 !== 'string') throw new Error('not a Game Boy Advance state');
+  if (rec.system !== 'gba' || !rec.state || typeof rec.state.$b64 !== 'string') throw new Error('not an mGBA state');
   M.FS.writeFile(p.saveStatePath + '/' + st.gba.base + '.ss9', unb64(rec.state.$b64));
   if (!M.loadState(9)) throw new Error('mGBA rejected it');
 }
@@ -785,7 +806,8 @@ async function boot(bytes, name, opts = {}) {
   stop();
   st.locked = false;
   if (!bytes || bytes.length < 0x150) return showError('That file is too small to be a Game Boy cartridge.');
-  if (isGBA(bytes)) return bootGBA(bytes, name, opts);
+  const kind = mgbaKind(bytes);
+  if (kind) return bootGBA(bytes, name, opts, kind);
   if (bytes.length > 8 * 1024 * 1024) return showError('That file is larger than any Game Boy cartridge.');
   let gb;
   try { gb = new DM.GB(bytes); } catch (e) { return showError('That file doesn\'t look like a Game Boy cartridge.'); }
@@ -1178,10 +1200,9 @@ function stateRecord(gb, name) {
 }
 function drawThumb(canvas, rec) {
   if (rec.system === 'gba') {
-    canvas.width = 240; canvas.height = 160;
     if (rec.thumb && /^data:image\/png;base64,/.test(rec.thumb)) {
       const im = new Image();
-      im.onload = () => canvas.getContext('2d').drawImage(im, 0, 0, 240, 160);
+      im.onload = () => { canvas.width = im.naturalWidth || 240; canvas.height = im.naturalHeight || 160; canvas.getContext('2d').drawImage(im, 0, 0); };
       im.src = rec.thumb;
     }
     return;
@@ -1365,6 +1386,12 @@ function setShell(id) {
   store.set('shell', id);
 }
 for (const b of document.querySelectorAll('#shellRow .sb')) b.addEventListener('click', () => setShell(b.dataset.shell));
+
+$('#colorPref').checked = store.get('color', true);
+$('#colorPref').addEventListener('change', (e) => {
+  store.set('color', e.target.checked);
+  toast(e.target.checked ? 'Colour-enhanced games will use mGBA, in colour.' : 'Colour-enhanced games will use Dot Matrix\'s own emulator.');
+});
 
 /* ---------- start ---------- */
 setShell(store.get('shell', 'sunflower'));
