@@ -12,8 +12,11 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return;
+  // Check with the server each time for this site's own files (cheap: unchanged files come
+  // back as "not modified"), so a new version of Dot Matrix shows up on the next load.
+  const own = req.method === 'GET' && req.mode !== 'navigate' && new URL(req.url).origin === self.location.origin;
   event.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, own ? { cache: 'no-cache' } : undefined).then((res) => {
       if (res.status === 0) return res; // opaque responses can't be changed
       const headers = new Headers(res.headers);
       headers.set('Cross-Origin-Opener-Policy', 'same-origin');
