@@ -218,14 +218,14 @@ button{font:inherit;color:inherit;cursor:pointer}
     </div>
     <p class="note">Use a copy of a cartridge you own, made with a USB cartridge reader such as a GBxCart RW or GB Operator. The game file and your saves stay on this device and are never uploaded.</p>
     <label class="tgl"><input type="checkbox" id="colorPref" checked> Play colour-enhanced Game Boy games in colour</label>
-    <p class="note" style="margin-top:4px">Games like Gold, Silver and Yellow also run on the original Game Boy. With this on they use mGBA, in full colour; with it off they use Dot Matrix's own emulator, in screen tints, where cheats work. Colour-only games like Crystal always use mGBA. Applies the next time you load the game.</p>
+    <p class="note" style="margin-top:4px">Games like Gold, Silver and Yellow also run on the original Game Boy. With this on they use mGBA, in full colour; with it off they use Dot Matrix's own emulator, in screen tints. Colour-only games like Crystal always use mGBA. Applies the next time you load the game.</p>
   </div>
   <div class="grp" id="cheatGrp">
     <h3>Cheats</h3>
     <div id="wildBox" hidden>
       <label class="lbl" for="wildSel">Every wild Pokémon becomes</label>
       <select class="fld" id="wildSel"></select>
-      <p class="note">You meet it at the area's usual level. Its picture can look glitchy, but you can still catch it. It can also swap trainers' Pokémon, so switch it off before trainer battles. Save in the game and export a backup first, just in case.</p>
+      <p class="note">You meet it at the area's usual level. Its picture can look glitchy, but you can still catch it. It also replaces trainers' Pokémon and one-off encounters, like legendaries, so switch it off before those. Save in the game and export a backup first, just in case.</p>
     </div>
     <form class="gs" id="gsForm" autocomplete="off">
       <input class="fld" id="gsIn" maxlength="11" placeholder="GameShark code" aria-label="GameShark code" spellcheck="false">
@@ -265,7 +265,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   </div>
   <div class="grp">
     <h3>About this emulator</h3>
-    <p class="note" style="margin-top:0"><strong>Version 2026-12-30 16:37 UTC.</strong> Dot Matrix emulates the original Game Boy: the SM83 CPU, scanline graphics with window and sprites, four-channel sound, and MBC1, MBC2, MBC3 (with clock) and MBC5 cartridges. Save states are under the disk button at the top. Not yet: Game Boy Color, link cable.</p>
+    <p class="note" style="margin-top:0"><strong>Version 2026-12-31 07:08 UTC.</strong> Dot Matrix emulates the original Game Boy: the SM83 CPU, scanline graphics with window and sprites, four-channel sound, and MBC1, MBC2, MBC3 (with clock) and MBC5 cartridges. Save states are under the disk button at the top. Not yet: Game Boy Color, link cable.</p>
   </div>
 </section>
 <section class="sheet" id="stSheet" role="dialog" aria-modal="true" aria-labelledby="stH" hidden>
@@ -663,7 +663,8 @@ function leaveGBA() {
 async function bootGBA(bytes, name, opts, kind = 'gba') {
   const gbc = kind === 'gbc';
   let h;
-  if (gbc) { const c = new DM.Cart(bytes); h = { title: c.title, key: c.key }; } else h = gbaHeader(bytes);
+  let cart = null;
+  if (gbc) { cart = new DM.Cart(bytes); h = { title: cart.title, key: cart.key }; } else h = gbaHeader(bytes);
   const sysName = gbc ? 'Game Boy Color' : 'Game Boy Advance';
   $('#ovTitle').textContent = h.title;
   const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
@@ -693,8 +694,11 @@ async function bootGBA(bytes, name, opts, kind = 'gba') {
   const romPath = paths.gamePath + '/' + base + (gbc ? '.gbc' : '.gba');
   const savPath = paths.savePath + '/' + base + '.sav';
   let hadSave = !!opts.save, moved = false;
+  if (gbc) loadCheats(h.key); else st.cheats = [];
+  const want = onCodes();
   try {
     M.FS.writeFile(romPath, bytes);
+    if (gbc) M.FS.writeFile(paths.cheatsPath + '/' + base + '.cheats', gbaCheatText(want));
     if (opts.save) M.FS.writeFile(savPath, opts.save);
     else { const a = M.FS.analyzePath(savPath); hadSave = a.exists && a.object && a.object.usedBytes > 0; }
     if (!hadSave && gbc) {
@@ -706,18 +710,20 @@ async function bootGBA(bytes, name, opts, kind = 'gba') {
   if (!M.loadGame(romPath)) return showError('mGBA couldn\'t start this game.');
   // mGBA only reports to listeners added after a game is loaded.
   M.addCoreCallbacks({ saveDataUpdatedCallback: () => { st.gbaDirty = true; } });
+  if (want.length) try { M.autoLoadCheats(); } catch (e) { /* plays without them */ }
   try { M.pauseGame(); } catch (e) { /* fine */ }
   st.gb = null; st.sys = 'gba'; st.locked = false;
-  st.gba = { M, base, romPath, kind, key: h.key, title: h.title };
+  st.gba = { M, base, romPath, kind, key: h.key, title: h.title, cart, cheats: want };
   st.bytes = bytes; st.name = name; st.saveKey = null; st.savedAt = 0;
   pressed.clear(); applyKeys();
   showSystem(kind);
   $('#gTitle').textContent = h.title;
   $('#mRestart').disabled = false;
-  renderCheats();
+  showCheatChip(); renderCheats();
   let note = gbc ? 'Game Boy Color game, running on mGBA in full colour.' : 'Game Boy Advance game, running on mGBA.';
   if (moved) note += ' Your save from Dot Matrix\'s own emulator was carried over.';
   else if (hadSave) note += ' Your save is loaded.';
+  if (want.length) note += ' Cheats on: ' + st.cheats.filter((c) => c.on).map(cheatLabel).join(', ') + '.';
   $('#ovNote').textContent = note;
   $('#ovPlay').disabled = false;
   overlay('ready');
@@ -793,11 +799,14 @@ function gbaCaptureState(name) {
   } catch (e) { /* no thumbnail */ }
   return { format: 'dotmatrix-state', v: 1, system: 'gba', key: g.key, title: g.title, name, t: Date.now(), state: { $b64: b64(data) }, thumb };
 }
+// mGBA's load flags: 1 picture, 2 battery save, 4 cheats, 8 clock, 16 and 32 metadata. The player's states never
+// bring cheats back: the cheats are whatever the list says now, not what was on when the state was made.
+const GBA_LOAD_STATE = 1 | 8 | 16 | 32, GBA_LOAD_SNAPSHOT = GBA_LOAD_STATE | 2;
 function gbaRestoreState(rec) {
   const M = mgba, p = M.filePaths();
   if (rec.system !== 'gba' || !rec.state || typeof rec.state.$b64 !== 'string') throw new Error('not an mGBA state');
   M.FS.writeFile(p.saveStatePath + '/' + st.gba.base + '.ss9', unb64(rec.state.$b64));
-  if (!M.loadState(9)) throw new Error('mGBA rejected it');
+  if (!M.loadStateSlot(9, GBA_LOAD_STATE)) throw new Error('mGBA rejected it');
 }
 
 /* ---------- boot a cartridge ---------- */
@@ -971,6 +980,7 @@ $('#bFast').addEventListener('click', () => {
 function openMenu() {
   st.menu = true;
   $('#scrim').hidden = false; $('#sheet').hidden = false; $('#stSheet').hidden = true;
+  if (st.sys === 'gba') gbaRun(false);
   syncCapture(); updateSaveInfo(); renderCheats();
   $('#sheetX').focus();
 }
@@ -1043,27 +1053,47 @@ $('#savFile').addEventListener('change', async (e) => {
 
 
 /* ---------- cheats ---------- */
+// Species numbers for the wild Pokémon picker. Gen 1 uses its own internal order; Gen 2 uses Pokédex numbers.
 const WILD = [
   ['Starters', [['Bulbasaur', 0x99], ['Ivysaur', 0x09], ['Venusaur', 0x9A], ['Charmander', 0xB0], ['Charmeleon', 0xB2], ['Charizard', 0xB4], ['Squirtle', 0xB1], ['Wartortle', 0xB3], ['Blastoise', 0x1C]]],
   ['Gifts and fossils', [['Pikachu', 0x54], ['Eevee', 0x66], ['Lapras', 0x13], ['Hitmonlee', 0x2B], ['Hitmonchan', 0x2C], ['Omanyte', 0x62], ['Kabuto', 0x5A], ['Aerodactyl', 0xAB], ['Porygon', 0xAA], ['Snorlax', 0x84], ['Dratini', 0x58], ['Dragonite', 0x42]]],
   ['Legendary', [['Articuno', 0x4A], ['Zapdos', 0x4B], ['Moltres', 0x49], ['Mewtwo', 0x83], ['Mew', 0x15]]],
   ['Red and Blue exclusives', [['Ekans', 0x6C], ['Sandshrew', 0x60], ['Vulpix', 0x52], ['Oddish', 0xB9], ['Mankey', 0x39], ['Growlithe', 0x21], ['Bellsprout', 0xBC], ['Meowth', 0x4D], ['Scyther', 0x1A], ['Pinsir', 0x1D], ['Electabuzz', 0x35], ['Magmar', 0x33], ['Jynx', 0x48]]],
 ];
-const WILD_NAME = new Map(WILD.flatMap(([, list]) => list.map(([n, id]) => [id, n])));
+const WILD2 = [
+  ['Johto starters', [['Chikorita', 152], ['Bayleef', 153], ['Meganium', 154], ['Cyndaquil', 155], ['Quilava', 156], ['Typhlosion', 157], ['Totodile', 158], ['Croconaw', 159], ['Feraligatr', 160]]],
+  ['Kanto starters', [['Bulbasaur', 1], ['Ivysaur', 2], ['Venusaur', 3], ['Charmander', 4], ['Charmeleon', 5], ['Charizard', 6], ['Squirtle', 7], ['Wartortle', 8], ['Blastoise', 9]]],
+  ['Others', [['Mareep', 179], ['Flaaffy', 180], ['Ampharos', 181], ['Eevee', 133], ['Dratini', 147], ['Larvitar', 246]]],
+  ['Legendary', [['Raikou', 243], ['Entei', 244], ['Suicune', 245], ['Lugia', 249], ['Ho-Oh', 250], ['Celebi', 251], ['Mewtwo', 150], ['Mew', 151]]],
+];
+const wildNames = (groups) => new Map(groups.flatMap(([, list]) => list.map(([n, id]) => [id, n])));
+const WILD_NAMES = { 1: wildNames(WILD), 2: wildNames(WILD2) };
 const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
-// Address of the "next wild Pokémon" byte for the Gen 1 games whose code is known.
-function wildAddr(cart) {
-  if (/^POKEMON (RED|BLUE|GREEN)/.test(cart.title)) return cart.japan ? 0xCFBF : 0xCFD8;
-  if (/^POKEMON YEL/.test(cart.title) && !cart.japan) return 0xCFD7;
-  return 0;
+// The byte each game reads the next wild Pokémon's species from, for the English-language versions.
+// Gen 2 addresses are wTempEnemyMonSpecies in the pret disassemblies (WRAM bank 1).
+function wildInfo(cart) {
+  if (!cart) return null;
+  if (/^POKEMON (RED|BLUE|GREEN)/.test(cart.title)) return { gen: 1, addr: cart.japan ? 0xCFBF : 0xCFD8 };
+  if (/^POKEMON YEL/.test(cart.title) && !cart.japan) return { gen: 1, addr: 0xCFD7 };
+  if (/^PM_CRYSTAL/.test(cart.title) && !cart.japan) return { gen: 2, addr: 0xD204 };
+  if (/^POKEMON_(GLD|SLV)/.test(cart.title) && !cart.japan) return { gen: 2, addr: 0xD0ED };
+  return null;
 }
 const wildCode = (addr, id) => '01' + hex2(id) + hex2(addr & 0xFF) + hex2(addr >> 8);
-{
+// The cartridge cheats apply to: Dot Matrix's own core, or a Game Boy (Color) game on mGBA. Not GBA games.
+function cheatCart() {
+  if (st.gb) return st.gb.cart;
+  return st.sys === 'gba' && st.gba && st.gba.kind === 'gbc' ? st.gba.cart : null;
+}
+function fillWild(gen) {
   const sel = $('#wildSel');
+  if (sel.dataset.gen === String(gen)) return;
+  sel.dataset.gen = String(gen);
+  sel.textContent = '';
   const off = document.createElement('option');
   off.value = ''; off.textContent = 'Off (normal encounters)';
   sel.appendChild(off);
-  for (const [group, list] of WILD) {
+  for (const [group, list] of gen === 2 ? WILD2 : WILD) {
     const g = document.createElement('optgroup');
     g.label = group;
     for (const [name, id] of list) {
@@ -1079,24 +1109,116 @@ function loadCheats(key) {
   st.cheats = Array.isArray(list) ? list.filter((c) => c && DM.parseGameShark(c.code)) : [];
 }
 function cheatLabel(c) {
-  if (c.wild) return 'Wild ' + (WILD_NAME.get(c.wild) || 'Pokémon');
+  if (c.wild) return 'Wild ' + (WILD_NAMES[c.gen || 1].get(c.wild) || 'Pokémon');
   return 'Custom code';
 }
-function applyCheats() {
-  const gb = st.gb;
-  if (!gb) return;
-  gb.cheats = st.cheats.filter((c) => c.on).map((c) => DM.parseGameShark(c.code)).filter(Boolean);
-  store.set('cheats:' + gb.cart.key, st.cheats);
-  const active = st.cheats.filter((c) => c.on);
+const onCodes = () => st.cheats.filter((c) => c.on).map((c) => c.code);
+function showCheatChip() {
+  const active = cheatCart() ? st.cheats.filter((c) => c.on) : [];
   const chip = $('#gCheat');
   chip.hidden = !active.length;
   chip.textContent = active.length === 1 ? cheatLabel(active[0]) : active.length + ' cheats on';
+}
+function applyCheats() {
+  const cart = cheatCart();
+  if (!cart) return;
+  store.set('cheats:' + cart.key, st.cheats);
+  if (st.gb) st.gb.cheats = st.cheats.filter((c) => c.on).map((c) => DM.parseGameShark(c.code)).filter(Boolean);
+  else gbaSyncCheats();
+  showCheatChip();
   renderCheats();
 }
+
+// mGBA reads a game's cheats from a file named after it when the game starts, and autoLoadCheats only adds to
+// its list. To change the list while a game runs, Dot Matrix takes a snapshot of this exact moment, puts the new
+// list inside it and loads it straight back: loading a snapshot replaces mGBA's cheats with the ones it carries.
+const gbaCheatCode = (code) => /^9[0-7]/.test(code) ? '01' + code.slice(2) : code; // mGBA skips the WRAM-bank form
+const gbaCheatText = (codes) => codes.map((c, i) => '# Dot Matrix ' + (i + 1) + '\n' + gbaCheatCode(c) + '\n').join('');
+const GBA_NO_CHEATS = '!disabled\n# Dot Matrix: no cheats\n'; // an empty list wouldn't replace anything
+// mGBA snapshots are PNG files. Their "gbAx" chunks hold extra data: a tag, the unpacked size, then zlib data.
+// Tag 3 is the cheat list.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(b) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+const zlibPack = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+function snapshotWithCheats(png, size, packed) {
+  const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (png.length < 8 || SIG.some((x, i) => png[i] !== x)) throw new Error('mGBA\'s snapshot isn\'t in the expected format');
+  const dv = new DataView(png.buffer, png.byteOffset, png.byteLength), parts = [png.subarray(0, 8)];
+  const chunk = (type, data) => {
+    const b = new Uint8Array(12 + data.length), v = new DataView(b.buffer);
+    v.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i);
+    b.set(data, 8);
+    v.setUint32(8 + data.length, crc32(b.subarray(4, 8 + data.length)));
+    return b;
+  };
+  const item = new Uint8Array(8 + packed.length), iv = new DataView(item.buffer);
+  iv.setUint32(0, 3, true); iv.setUint32(4, size, true); item.set(packed, 8);
+  let o = 8, placed = false;
+  while (o + 12 <= png.length) {
+    const len = dv.getUint32(o), type = String.fromCharCode(...png.subarray(o + 4, o + 8));
+    if (o + 12 + len > png.length) throw new Error('mGBA\'s snapshot is cut short');
+    const isCheats = type === 'gbAx' && len >= 4 && dv.getUint32(o + 8, true) === 3;
+    if (type === 'IEND' && !placed) { parts.push(chunk('gbAx', item)); placed = true; }
+    if (!isCheats) parts.push(png.subarray(o, o + 12 + len));
+    o += 12 + len;
+    if (type === 'IEND') break;
+  }
+  if (!placed) throw new Error('mGBA\'s snapshot has no end marker');
+  const out = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
+  let w = 0; for (const b of parts) { out.set(b, w); w += b.length; }
+  return out;
+}
+// Changes run one at a time, each comparing what mGBA has with what the list now says.
+let gbaCheatQueue = Promise.resolve();
+function gbaSyncCheats() {
+  gbaCheatQueue = gbaCheatQueue.then(gbaSyncCheatsNow, gbaSyncCheatsNow);
+  return gbaCheatQueue;
+}
+async function gbaSyncCheatsNow() {
+  const M = mgba, g = st.gba;
+  if (!M || !g || g.kind !== 'gbc') return;
+  const want = onCodes(), have = g.cheats || [];
+  if (want.length === have.length && want.every((c) => have.includes(c))) return;
+  const file = M.filePaths().cheatsPath + '/' + g.base + '.cheats';
+  try { M.FS.writeFile(file, gbaCheatText(want)); } catch (e) { /* next boot rewrites it */ }
+  try {
+    const raw = new TextEncoder().encode(want.length ? gbaCheatText(want) : GBA_NO_CHEATS);
+    const packed = await zlibPack(raw);
+    if (st.gba !== g) return;
+    gbaSwapCheats(g, raw.length, packed);
+    g.cheats = want;
+  } catch (e) {
+    toast('Couldn\'t change the cheats while the game runs (' + ((e && e.message) || e) + '). They\'ll apply the next time you load the game.');
+  }
+}
+function gbaSwapCheats(g, size, packed) {
+  const M = mgba, p = M.filePaths();
+  try { M.pauseGame(); } catch (e) { /* fine */ }
+  try {
+    if (!M.saveState(9)) throw new Error('mGBA couldn\'t take a snapshot');
+    const file = gbaNewest(p.saveStatePath, '.ss9');
+    if (!file) throw new Error('the snapshot wasn\'t written');
+    M.FS.writeFile(file, snapshotWithCheats(M.FS.readFile(file), size, packed));
+    if (!M.loadStateSlot(9, GBA_LOAD_SNAPSHOT | 4)) throw new Error('mGBA didn\'t take the new list');
+  } finally {
+    if (st.gba === g && st.running && !st.menu && !document.hidden) gbaRun(true);
+  }
+}
+
 function renderCheats() {
-  const gb = st.gb, addr = gb ? wildAddr(gb.cart) : 0;
-  $('#cheatGrp').hidden = !gb || st.sys === 'gba';
-  $('#wildBox').hidden = !addr;
+  const cart = cheatCart(), wi = wildInfo(cart);
+  $('#cheatGrp').hidden = !cart;
+  $('#wildBox').hidden = !wi;
+  if (wi) fillWild(wi.gen);
   const wild = st.cheats.find((c) => c.wild && c.on);
   $('#wildSel').value = wild ? String(wild.wild) : '';
   const ul = $('#gsList');
@@ -1117,17 +1239,17 @@ function renderCheats() {
   }
 }
 $('#wildSel').addEventListener('change', (e) => {
-  const gb = st.gb, addr = gb && wildAddr(gb.cart);
-  if (!addr) return;
+  const wi = wildInfo(cheatCart());
+  if (!wi) return;
   st.cheats = st.cheats.filter((c) => !c.wild);
   const id = parseInt(e.target.value, 10);
-  if (id >= 0) st.cheats.unshift({ code: wildCode(addr, id), on: true, wild: id });
+  if (id >= 0) st.cheats.unshift({ code: wildCode(wi.addr, id), on: true, wild: id, gen: wi.gen });
   applyCheats();
-  if (id >= 0) toast('Wild ' + WILD_NAME.get(id) + ' is on. Walk into tall grass to find one.');
+  if (id >= 0) toast('Wild ' + WILD_NAMES[wi.gen].get(id) + ' is on. Walk into tall grass to find one.');
 });
 $('#gsForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (!st.gb) return;
+  if (!cheatCart()) return;
   const p = DM.parseGameShark($('#gsIn').value);
   if (!p) { toast('That isn\'t a GameShark code this emulator can use. Codes are 8 characters, like 01XXD8CF.'); return; }
   if (st.cheats.some((c) => c.code === p.code)) { toast('That code is already in the list.'); return; }
@@ -1369,6 +1491,7 @@ function forgetFolder() {
 function openStates() {
   st.menu = true;
   $('#scrim').hidden = false; $('#stSheet').hidden = false; $('#sheet').hidden = true;
+  if (st.sys === 'gba') gbaRun(false);
   syncCapture();
   refreshStates();
   $('#stX').focus();

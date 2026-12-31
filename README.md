@@ -7,8 +7,8 @@ A small original Game Boy emulator that runs in the browser, written from scratc
 - Arrows: D-pad · X: A · Z: B · Enter: Start · Shift: Select · hold Space: fast forward
 - In-game saves are kept in your browser on your device. Nothing is uploaded. Use **Export save** in the menu for a backup `.sav` (works with other emulators too).
 - Save states (the disk button): save the exact moment and come back to it. Pick a folder once and they're kept there as `.state.json` files, so clearing the browser doesn't delete them; otherwise they stay in the browser.
-- GameShark codes, plus a wild-Pokémon picker for Pokémon Red, Blue and Yellow.
-- Game Boy Color: Colour-only games (like Pokémon Crystal) run on mGBA in full colour. Colour-enhanced games (like Gold, Silver, Yellow) do too by default; switch it off in the menu to play them on Dot Matrix's own core, where cheats work. A save made on Dot Matrix's core carries over the first time.
+- GameShark codes, plus a wild-Pokémon picker for Pokémon Red, Blue, Yellow, Gold, Silver and Crystal (English versions). Cheats work on both engines for Game Boy and Game Boy Color games.
+- Game Boy Color: Colour-only games (like Pokémon Crystal) run on mGBA in full colour. Colour-enhanced games (like Gold, Silver, Yellow) do too by default; switch it off in the menu to play them on Dot Matrix's own core. A save made on Dot Matrix's core carries over the first time.
 - Game Boy Advance (`.gba`): loads on mGBA with L/R buttons, saves, save states and fast forward. The first time, the page reloads once to install `coi.js`, a service worker that enables the cross-origin isolation mGBA's threads need on GitHub Pages.
 
 This site contains no games. Bring your own legally made cartridge dump (for example with a USB cartridge reader).
@@ -21,7 +21,7 @@ This site contains no games. Bring your own legally made cartridge dump (for exa
 - Timer, joypad, OAM DMA, serial stub (no link partner)
 - Cartridges: ROM only, MBC1, MBC2, MBC3 with real-time clock, MBC5
 
-Not yet: link cable, cheats for games running on mGBA.
+Not yet: link cable, cheats for Game Boy Advance games.
 
 ## Files
 
